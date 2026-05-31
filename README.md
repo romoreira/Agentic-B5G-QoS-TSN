@@ -1,298 +1,324 @@
-# SliceTAS no UPF: Time-Aware Shaper com Ring de Cadência em Core Dedicado
+# Roadmap: SliceTAS — Time-Aware Shaper com Ring em Core Dedicado no BESS-UPF
 
-Plano de engenharia para um **módulo C++ de gating temporal (estilo TAS / 802.1Qbv) no egress N6 do BESS-UPF (`omec-project/upf` + `omec-project/bess`)**, com um **ring de cadência contínua em core dedicado** (estilo KeepON: base de tempo derivada da transmissão, não de PTP), protegendo **múltiplos fluxos críticos com deadlines distintos** sob contenção. Documento de trabalho — **visitar os códigos antes de codar**.
-
-> **Decisões do autor (fixas):**
-> 1. **Usar ring** (cadência contínua) por design — não como resultado de medição.
-> 2. **Core dedicado** para o RunTask do ring (estilo KeepON). Há cores sobrando na VM.
-> 3. Egress **limitado artificialmente** (não 25 Gbps).
-> 4. Módulo em **C++** via rebuild da imagem (fluxo oficial do developer-guide).
+Roadmap de implementação **verificado contra o código-fonte real** dos repositórios
+`omec-project/bess` e `omec-project/upf` (clonados e inspecionados). Aponta os arquivos
+a mudar, as mudanças concretas, como compilar, e um teste de alcançabilidade incremental
+com TRex. Objetivo final: slices com **deadlines prometidos diferentes** e comparação
+**UPF-enhanced-TSN vs UPF-básico (BESS sem gating)**.
 
 ---
 
-## 0. Como o "ring sempre ativo" funciona no BESS (esclarecimento importante)
+## 0. Descobertas que mudam tudo (confirmadas no source real)
 
 ```text
-"Usando ring, a task fica sempre ativa" → SIM, mas a mecânica no BESS é esta:
+[1] BESS tem MECANISMO DE PLUGIN OUT-OF-TREE.
+    - bess/sample_plugin/ + './build.py --plugin <dir>' (bess/sample_plugin/README.md).
+    - bess/env/Dockerfile JÁ faz auto-discovery: move sample_plugin p/ plugins/, e
+      'find plugins/ -type d' → adiciona --plugin p/ cada um (linhas 38-45 do env/Dockerfile).
+    → CONSEQUÊNCIA: o SliceTAS é um DIRETÓRIO DE PLUGIN. NÃO se toca no core do BESS.
+      Basta colocar o plugin em plugins/ e ele é compilado. ENORME redução de risco.
 
-- NÃO se cria thread própria nem loop while(1) dentro do módulo. Isso brigaria com o
-  scheduler do BESS e está errado.
-- Um módulo com RunTask anexado a um worker já roda em MODO POLLING: o scheduler chama
-  RunTask repetidamente. A "atividade contínua" vem de DUAS coisas:
-    (a) o módulo ser o ÚNICO leaf de um worker em CORE DEDICADO → round-robin com 1 membro
-        → RunTask é chamado de volta imediatamente, sem dividir vez com outros tasks;
-    (b) o RunTask SEMPRE emitir trabalho: pacote real quando há; DUMMY quando não há
-        → o egress nunca fica ocioso → cadência contínua = o "ring".
+[2] O TEMPLATE DO RING JÁ EXISTE no source: core/modules/source.cc.
+    - Source::RunTask aloca pacotes e retorna {.block=false} → o scheduler chama de novo
+      IMEDIATAMENTE → transmissão contínua. É exatamente o "ring sempre ativo".
+    - Queue::RunTask, ao contrário, retorna {.block=true} quando vazio (cede a vez).
+    → SliceTAS = Queue (enfileira no ProcessBatch) + Source (RunTask NUNCA bloqueia:
+      emite pkt real, ou best-effort, ou DUMMY). block=false sempre = ring.
 
-→ Isso é mais limpo que o KeepON: lá precisaram criar kthread no driver; aqui o loop de
-  polling já é dado pelo BESS. Você só garante (a) core dedicado e (b) sempre emitir.
-```
+[3] task_result = { bool block; uint32_t packets; uint64_t bits; }  (core/task.h:43).
+    → para o ring: block=false sempre.
 
----
+[4] Leitura de metadata 'qfi' é padrão (core/modules/qos.cc): AddMetadataAttr(name, size,
+    kRead) no Init, depos get_attr no ProcessBatch. 'qfi' tem num_bytes=1 (up4.bess:175).
 
-## 1. Como dedicar o core ao ring (3 passos concretos)
+[5] Core dedicado: up4.bess (linhas 89-99) já faz add_worker(wid, core) p/ range(workers),
+    e ports.py atribui leaves ao worker 0. attach_task(wid=1) põe o ring sozinho no worker 1.
+    set_process_affinity_all(nonworkers) já isola os cores de não-worker.
 
-Hoje: `upf.jsonc` tem `"workers": 1`; `up4.bess` faz `add_worker` por worker; os 3 leaves
-(enp7s0np0Q0FastPI, enp8s0np0Q0FastPI, pfcpPI) dividem 1 core em round-robin.
-
-```text
-PASSO 1 — Subir workers para 2 (há cores sobrando):
-  upf.jsonc:  "workers": 2
-  → up4.bess já roda  add_worker(wid, core=...)  no loop range(workers);
-    o worker 1 nasce num segundo core.
-
-PASSO 2 — Anexar o RunTask do SliceTAS SOZINHO ao worker 1:
-  no up4.bess, após instanciar sliceTAS:
-     sliceTAS.attach_task(wid=1)
-  → worker 1 vira um round-robin de UM membro só: o ring. Roda contínuo, sem dividir vez.
-  → os 3 leaves originais continuam no worker 0 (não tocar).
-
-PASSO 3 — Isolar o core no HOST (p/ cadência limpa estilo KeepON):
-  - GRUB da VM: isolcpus=<core>  nohz_full=<core>  rcu_nocbs=<core>  irqaffinity=<outros>
-  - escolher o <core> como o mesmo que o add_worker(wid=1) usa (afinidade casada).
-  → sem isto, o timer tick/IRQ do kernel ainda interrompe o core e injeta micro-jitter.
-  → o KeepON desabilita explicitamente IRQ e timer tick no core dedicado. Mesmo princípio.
-```
-
-> Passos 1–2 fazem o ring "sempre ativo". Passo 3 é o que dá cadência sub-jitter de verdade.
-> Sem o passo 3 o ring funciona, mas herda interrupções do kernel no core.
-
----
-
-## 2. Terminologia e baseline
-
-```text
-Classe por requisito temporal (sem tiers comerciais):
-  - Fluxo CRÍTICO : período + deadline. VÁRIOS, deadlines DIFERENTES. Gating protege cada um.
-  - CONCORRENTE / BEST-EFFORT : sem deadline. Capacidade residual.
-
-Baseline ("BESS com TSN e sem"):
-  - SEM gating : pipeline atual (só policing por taxa). Egress imediato.
-  - COM gating : pipeline + SliceTAS (ring + gate temporal por fluxo).
-Comparação: deadline-miss/PDV por fluxo crítico, sob burst.
+[6] Build real: upf/Dockerfile usa imagem PRÉ-BUILDADA ghcr.io/omec-project/bess_build e
+    copia /opt/bess + /bin/bessd. O bessd é compilado DENTRO do bess_build (bess/env/Dockerfile).
+    → p/ injetar o plugin, rebuildar a IMAGEM bess_build com o plugin, OU buildar bessd
+      localmente com ./build.py --plugin e empacotar. (procedimento em §4)
 ```
 
 ---
 
-## 3. Fatos confirmados (dumps da VM + upstream)
+## 1. Arquivos a CRIAR (o plugin — não se toca no core do BESS)
+
+Espelhando `bess/sample_plugin/` exatamente:
 
 ```text
-BUILD
-- Repo: github.com/omec-project/upf (Dockerfile/Makefile) + github.com/omec-project/bess (source C++).
-- Imagem rodando: upf-bess:2.4.2-dev-mlx5 (só-binário → não compila in-container).
-- C++ viável via fluxo OFICIAL (developer-guide): clonar bess local, COPY bess/ no Dockerfile,
-  adicionar slice_tas.{cc,h} + entrada em protobuf/module_msg.proto, make docker-build.
+bess/plugins/slice_tas/                         ← novo diretório de plugin
+├── modules/
+│   ├── slice_tas.h          [CRIAR] classe; filas por fluxo (llring); GCL; relógio-por-bytes
+│   └── slice_tas.cc         [CRIAR] Init/ProcessBatch/RunTask/Commands
+├── protobuf/
+│   └── slice_tas_msg.proto  [CRIAR] SliceTASArg (gcl, qfi_map, dummy, slot/period)
+└── bessctl_conf/
+    └── slice_tas.bess       [CRIAR] (opcional) teste isolado do módulo
+```
 
-PIPELINE / INSERÇÃO
-- mode="dpdk", workers=1 (→ subir p/ 2), hwcksum=false.
-- Egress N6: executeFAR:farForwardUAction -> enp8s0np0Merge -> SrcEther -> Measure
-             -> QSplit -> QueueOut -> PMDPort(N6).
-- Inserção: logo após executeFAR:farForwardUAction, antes de enp8s0np0Merge.
+Conteúdo textual de cada arquivo (especificação, não código final):
 
-CLASSIFICAÇÃO
-- 'qfi' escrito por appQERLookup::Qos → metadata no ponto de inserção. Chave do fluxo.
-- IP interno do UE (10.250.0.x) sobrevive ao decap → identificador no RECEPTOR + cross-check.
+### `protobuf/slice_tas_msg.proto`
+```text
+package slicetas.pb;
+message SliceTASArg {
+  message Flow {                  // um por fluxo crítico
+    uint32 qfi        = 1;        // chave de classificação (metadata 'qfi', 1 byte)
+    uint64 period_ns  = 2;        // período do fluxo
+    uint64 deadline_ns= 3;        // deadline prometido
+    uint64 window_ns  = 4;        // largura da janela reservada na GCL
+    uint64 offset_ns  = 5;        // início da janela no hiperperíodo
+  }
+  repeated Flow flows = 1;
+  uint64 hyperperiod_ns = 2;      // = MMC dos period_ns
+  uint64 slot_ns        = 3;      // granularidade do "tick" do relógio-por-bytes
+  bytes  dummy_template = 4;      // pacote dummy MARCADO (EtherType/IP buraco-negro)
+  uint32 queue_size     = 5;      // slots por fila (llring)
+}
+message SliceTASCommandSetGCLArg { repeated SliceTASArg.Flow flows = 1; uint64 hyperperiod_ns = 2; }
+message SliceTASCommandGetStatsArg {}
+```
 
-SCHEDULING
-- show tc: worker 0 = round_robin entre 3 leaves, 1 core. → ring vai no worker 1 (core dedicado).
+### `modules/slice_tas.h`
+```text
+- #include "module.h", "pb/slice_tas_msg.pb.h", "../kmod/llring.h"  (ver queue.h)
+- class SliceTAS final : public Module {
+    is_task_ = true; propagate_workers_ = false;        // como Queue (queue.h)
+    max_allowed_workers_ = Worker::kMaxWorkers;
+    Init(const slicetas::pb::SliceTASArg&);
+    ProcessBatch(...) override;     // enfileira por qfi
+    RunTask(...) override;          // ring: sempre emite (real/BE/dummy), block=false
+    Commands cmds;                  // set_gcl, get_stats
+  private:
+    struct llring* q_[MAX_FLOWS];   // uma fila por fluxo (padrão llring de queue.cc)
+    struct llring* q_be_;           // best-effort
+    int qfi_attr_id_;               // AddMetadataAttr("qfi", 1, kRead)
+    GCL gcl_;                       // janelas {flow, offset, width}
+    uint64_t tx_bytes_;             // relógio-por-bytes (EPHC): "now" = f(tx_bytes_)
+    Packet* dummy_proto_;           // template do dummy marcado
+  }
+```
 
-MEDIÇÃO (por fluxo, NO RECEPTOR)
-- Measure interno agrega por pacote, NÃO por fluxo (autor validou). Só sanity-check agregado.
-- Métrica por fluxo: host TRex, por IP interno + timestamp NO PAYLOAD. enp8s0np0 tem PHC 1 (HW timestamp).
+### `modules/slice_tas.cc` (lógica textual)
+```text
+Init():
+  - AddMetadataAttr("qfi", 1, kRead) → qfi_attr_id_   (padrão qos.cc)
+  - alocar llring por fluxo + best-effort              (padrão queue.cc Resize)
+  - montar GCL a partir de arg.flows (offset/window) e hyperperiod
+  - preparar dummy_proto_ a partir de arg.dummy_template
 
-CAPACIDADE
-- 25 GbE; egress limitado artificialmente (teto baixo) p/ o gargalo aparecer.
+ProcessBatch(ctx, batch):                              // enfileira, não emite
+  - para cada pkt: ler qfi = get_attr<uint8_t>(this, qfi_attr_id_, pkt)
+  - escolher fila pelo qfi (crítico) ou best-effort
+  - llring_mp_enqueue_burst na fila escolhida (padrão queue.cc ProcessBatch)
+  - drop se cheia (Packet::Free)
+
+RunTask(ctx, batch, *):                                // RING — NUNCA bloqueia
+  - now = tx_bytes_ * 8 / line_rate   (ou contador de pkt * slot_ns)  ← relógio-por-bytes
+  - flow = gcl_.flow_at(now % hyperperiod)
+  - tentar dequeue da fila[flow] (EDF: a de menor deadline elegível)
+  - senão, se janela livre: dequeue best-effort
+  - senão: clonar dummy_proto_ → batch         ← mantém o ring cheio
+  - RunNextModule(ctx, batch)
+  - tx_bytes_ += bytes_emitidos
+  - return {.block=false, .packets=cnt, .bits=...}   ← block=false SEMPRE (vs Queue)
+
+Commands: set_gcl (reconfig online), get_stats (deadline-miss por fluxo).
+```
+
+### `bessctl_conf/slice_tas.bess` (teste isolado, opcional)
+```text
+- Source → SliceTAS → Measure → Sink, p/ validar o módulo fora do UPF antes de integrar.
 ```
 
 ---
 
-## 4. Arquitetura do módulo SliceTAS (C++, com ring em core dedicado)
+## 2. Arquivos a MODIFICAR no UPF
 
 ```text
-        executeFAR:farForwardUAction
-                  │
-                  ▼  (ProcessBatch — roda no contexto de quem entrega o pacote)
-        ┌──────────────────────── SliceTAS (módulo C++) ───────────────────────┐
-        │ ProcessBatch():  classifica por 'qfi' → fila[fluxo]                    │
-        │                  críticas em EDF (por deadline); best-effort em FIFO    │
-        │                                                                       │
-        │ RunTask():  (worker 1, CORE DEDICADO — chamado em loop contínuo)        │
-        │   now  = base_de_tempo()           # contador de bytes/pkt TX (EPHC)    │
-        │   flow = GCL.fluxo_da_janela(now)  # hiperperíodo = MMC dos períodos    │
-        │   se fila[flow] tem pkt elegível:  emite pkt crítico                    │
-        │   senão, janela livre:             emite best-effort se houver          │
-        │   senão:                           emite DUMMY marcado  ← ring sempre ativo │
-        └───────────────────────────────────┬────────────────────────────────────┘
-                                             ▼
-              enp8s0np0Merge → SrcEther → Measure → QSplit → QueueOut → PMDPort → N6
-                                             │
-                            (1º hop controlado descarta DUMMY por match — sem corromper CRC)
+[A] upf/conf/upf.jsonc
+    - "workers": 1   →   "workers": 2        // 2º core p/ o ring (há cores sobrando)
+    - (opcional) reduzir o teto de capacidade do experimento aqui ou via slice_rate_limit_config
+      p/ limitar o egress artificialmente (NÃO usar 25 Gbps).
+
+[B] upf/conf/up4.bess   (seção do egress uplink)
+    ANTES:
+      executeFAR:farForwardUAction -> ports[parser.core_ifname].rtr
+    DEPOIS:
+      executeFAR:farForwardUAction \
+          -> sliceTAS::SliceTAS(flows=[...], hyperperiod_ns=..., slot_ns=..., \
+                                dummy_template=..., queue_size=...) \
+          -> ports[parser.core_ifname].rtr
+      sliceTAS.attach_task(wid=1)            // ring sozinho no worker 1 (core dedicado)
+    → as flows mapeiam qfi→(period,deadline,window,offset); preencher conforme os slices.
+
+[C] upf/Dockerfile  (estágio bess-build)
+    - hoje copia de ghcr.io/omec-project/bess_build pré-buildada.
+    - p/ incluir o plugin: rebuildar a bess_build COM o plugin (ver §4), ou trocar a base
+      'FROM ghcr.io/omec-project/bess_build:...' por uma imagem própria que contenha o plugin.
+
+[D] (1º hop receptor) regra de DROP do dummy
+    - no host receptor (TRex) ou num módulo de saída: descartar o dummy por match
+      (EtherType reservado / IP buraco-negro do dummy_template). NÃO corromper CRC.
 ```
 
-Três arquivos do módulo (confirmar nomes ao ler o `queue`):
-```text
-- core/modules/slice_tas.h   : classe; filas; GCL; contador-relógio; flag de dummy
-- core/modules/slice_tas.cc  : ProcessBatch (enfileira), RunTask (drena/ring), comandos de config
-- protobuf/module_msg.proto  : SliceTASArg (gcl, qfi_map, dummy_template, slot/period)
-```
+> Nada no **core** do BESS é modificado. Só: criar o diretório de plugin (§1) e editar
+> 3 arquivos do UPF (jsonc, up4.bess, Dockerfile) + a regra de drop do dummy.
 
-Mapeamento KeepON → SliceTAS:
+---
+
+## 3. Por que o ring funciona aqui (mecânica confirmada)
+
 ```text
-kthread em core isolado       → worker 1 do BESS em core dedicado (isolcpus/nohz_full)
-CP-PMD (link sempre cheio)    → RunTask sempre emite (dummy quando não há dado) = ring
-EPHC (relógio por contagem)   → contador de bytes/pkt TX no RunTask
-Scheduled insertion (slot)    → GCL abre janela do fluxo crítico Ci
-Ring partitioning             → filas por fluxo crítico + best-effort
-Dummy morre no 1º switch CRC  → dummy marcado morre no 1º hop por match (sem corromper CRC)
+- Worker 1 em core dedicado roda um round-robin de UM membro: o SliceTAS.
+- RunTask retorna block=false sempre (como Source) → scheduler rechama imediatamente.
+- RunTask sempre tem o que emitir (real/BE/dummy) → egress nunca ocioso → cadência contínua.
+- O relógio-por-bytes (tx_bytes_) é a base de tempo (EPHC), independente de PTP.
+- NÃO se cria thread/loop manual: o loop de polling do worker do BESS já É o ring.
+- Isolar o core no GRUB da VM (isolcpus/nohz_full/rcu_nocbs) p/ a cadência não levar
+  timer tick/IRQ. (set_process_affinity_all já tira não-workers; isolcpus completa.)
 ```
 
 ---
 
-## 5. Códigos a VISITAR antes de codar
+## 4. Como compilar
 
-```text
-[ ] bess/core/modules/queue.cc / queue.h   → molde de módulo com buffer + RunTask.
-[ ] bess/core/modules/qos.cc (ou wildcard_match.cc) → como ler 'qfi' e classificar por campo.
-[ ] bess/protobuf/module_msg.proto         → como declarar SliceTASArg.
-[ ] bess/core/scheduler.* / traffic_class.* + doc de add_worker/attach_task
-                                            → como anexar RunTask a um worker específico (wid=1).
-[ ] upf/Dockerfile + Makefile + docs/developer-guide.md → rebuild com bess local.
-[ ] upf/conf/up4.bess + conf/upf.jsonc (já vistos)      → onde inserir e como subir workers=2.
+### 4.1 Opção rápida de validação do MÓDULO (sem Docker, na máquina de build)
+```bash
+git clone https://github.com/omec-project/bess.git && cd bess
+# criar plugins/slice_tas/{modules,protobuf,bessctl_conf} (§1)
+./build.py --plugin plugins/slice_tas        # compila bessd com o plugin
+# teste isolado do módulo (Source->SliceTAS->Measure->Sink):
+./bessctl/bessctl run plugins/slice_tas/bessctl_conf/slice_tas
 ```
 
-Puxar o source (máquina de build, não no container):
+### 4.2 Build da imagem para rodar no UPF (caminho oficial)
 ```bash
 git clone https://github.com/omec-project/upf.git && cd upf
 git clone https://github.com/omec-project/bess.git
-grep -n "BESS_COMMIT\|bess.git\|COPY bess" Dockerfile   # casar versão com a imagem 2.4.2
+# colocar o plugin dentro do bess local:
+mkdir -p bess/plugins && cp -r <slice_tas> bess/plugins/slice_tas
+# bess/env/Dockerfile JÁ faz auto-discovery de plugins/ (move sample_plugin, find plugins/).
+#  → garantir que slice_tas está em bess/plugins/ ANTES do build do bess_build.
+# rebuildar a bess_build com o plugin OU apontar o Dockerfile do upf p/ um bess_build próprio.
+# então:
+DOCKER_TARGETS=bess make docker-build         # gera upf-bess com o SliceTAS embutido
+# trocar a imagem do container 'bess' no compose/run pela nova.
 ```
+
+> Detalhe confirmado: o `upf/Dockerfile` copia de `bess_build` pré-buildada (linhas 44-46),
+> e o `bess/env/Dockerfile` é quem roda `./build.py bess --plugin ...` por auto-discovery
+> (linhas 38-45). Então o plugin precisa estar presente quando a `bess_build` é construída.
 
 ---
 
-## 6. Inserção incremental (cada etapa funcional e reversível)
-
-```text
-Etapa T  Gerador periódico multi-fluxo + medição no receptor (independe do BESS):
-         TRex periódico (pkt a cada Ti) + best-effort; timestamp NO PAYLOAD; fluxo por IP interno;
-         medir no RX por payload/HW timestamp (PHC 1). Egress limitado. NÃO PG ID, NÃO Measure interno.
-
-Etapa 0  Baseline SEM gating: deadline-miss/PDV por fluxo na pipeline atual. (motivação)
-
-Etapa 1  workers=2 + módulo PASSTHROUGH no worker 1 (sem lógica), só p/ validar build/inserção/afinidade.
-         Verificar: carrega, throughput == baseline, 0 drops, worker 1 ativo no core dedicado.
-
-Etapa 2  Classificação por 'qfi' + filas por fluxo (sem gate). Contador por fila == ofertado.
-
-Etapa 3  RING: RunTask sempre emite (dummy quando vazio). Drop do dummy no 1º hop por match.
-         Verificar cadência contínua no core dedicado (inter-departure estável).
-
-Etapa 4  GATE temporal (GCL, hiperperíodo = MMC). Emite o fluxo da janela. ← RESULTADO-TÍTULO
-         deadline-miss/PDV por fluxo: COM gating vs SEM, e vs prioridade.
-
-Etapa 5  GCL reconfigurável online (bessctl); opcional amarrar a PFCP.
-```
-
----
-
-## 7. Build e deploy (rebuild via Dockerfile)
-
+## 5. Snapshot e rollback (antes de qualquer troca)
 ```bash
-# Snapshot / rollback
 sudo docker commit bess bess:pre-slicetas
 sudo docker exec bess cat /opt/bess/bessctl/conf/up4.bess  > up4.bess.orig
 sudo docker exec bess cat /opt/bess/bessctl/conf/upf.jsonc > upf.jsonc.orig
-
-# Source + módulo
-git clone https://github.com/omec-project/upf.git && cd upf
-git clone https://github.com/omec-project/bess.git
-# add core/modules/slice_tas.{cc,h} + entrada em protobuf/module_msg.proto no bess local
-# editar Dockerfile: 'git clone .../bess' → 'COPY bess/ .'  (ver developer-guide)
-
-# Build + troca da imagem
-DOCKER_TARGETS=bess make docker-build
-# trocar imagem do container 'bess' no compose/run e subir
-```
-
-Editar a config (workers + inserção + afinidade do ring):
-```python
-# upf.jsonc:  "workers": 2
-
-# up4.bess (egress UL):
-# ANTES: executeFAR:farForwardUAction -> ports[parser.core_ifname].rtr
-# DEPOIS:
-executeFAR:farForwardUAction \
-    -> sliceTAS::SliceTAS() \
-    -> ports[parser.core_ifname].rtr
-sliceTAS.attach_task(wid=1)   # ring sozinho no worker 1 (core dedicado)
-```
-
-Isolar o core no host (GRUB da VM), casando com o core do worker 1:
-```text
-isolcpus=<core>  nohz_full=<core>  rcu_nocbs=<core>  irqaffinity=<demais cores>
-```
-
-Validação:
-```bash
-sudo docker exec bess bessctl show pipeline | head -40
-sudo docker exec bess bessctl show tc            # confirmar sliceTAS sozinho no worker 1
-sudo docker exec bess bessctl show module sliceTAS
-sudo docker exec bess bessctl show module sliceTAS | grep -i drop
-# medição por fluxo: no host TRex (receptor), IP interno + payload/HW timestamp.
-```
-
-Rollback:
-```bash
-sudo docker cp up4.bess.orig bess:/opt/bess/bessctl/conf/up4.bess
-sudo docker exec bess bessctl run file /opt/bess/bessctl/conf/up4.bess
-# ou: sudo docker stop bess && sudo docker run ... bess:pre-slicetas
+# rollback: docker cp up4.bess.orig ... && bessctl run file ...; ou subir bess:pre-slicetas
 ```
 
 ---
 
-## 8. Riscos técnicos
+## 6. Teste incremental com TRex (alcançabilidade → determinismo)
+
+A cada degrau, só avança se o anterior passou. Começa por ALCANÇABILIDADE.
 
 ```text
-R1  Ring no worker 1 sem isolcpus → timer tick/IRQ do kernel injeta micro-jitter no core.
-    Mitigação: Passo 3 (isolcpus/nohz_full/rcu_nocbs/irqaffinity no GRUB), core casado com add_worker.
-R2  attach_task no worker errado → ring divide core com outros leaves (perde a vantagem).
-    Verificar em show tc que worker 1 tem SÓ o sliceTAS.
-R3  RunTask sempre emitindo → consome 100% do core dedicado (esperado; é o preço do ring).
-    Por isso o core é dedicado e isolado; não competir com a pipeline (worker 0).
-R4  Imagem só-binário → C++ via rebuild (Dockerfile→bess local), não in-container. CONFIRMADO.
-R5  Measure interno agrega por pacote → medir por fluxo no receptor (IP interno + payload/HW ts).
-R6  PG ID se perde no decap → usar IP interno (10.250.0.x), nunca PG ID no RX.
-R7  Dummy no N6 → 1º hop controlado dropa por match; NÃO corromper CRC (risco FCS em HW mlx5).
-R8  25 GbE → limitar egress artificialmente.
-R9  Versão bess ≠ imagem → casar BESS_COMMIT/tag com 2.4.2 antes do rebuild.
-R10 Conjunto de fluxos infeasível (GCL sem solução) → reportar fronteira, não é bug.
+DEGRAU 1 — Alcançabilidade com módulo PASSTHROUGH
+  - SliceTAS compilado mas RunTask só repassa (sem fila/gate/dummy). attach_task(wid=1).
+  - Inserir no up4.bess. workers=2.
+  - TRex: 1 fluxo GTP-U simples (reusar run_trex_dynamic_4slice.py com 1 slice).
+  - PASSA se: pacotes do TRex chegam no N6 (contador enp8s0np0 TX sobe; receptor recebe),
+    throughput == baseline, 0 drops inesperados, worker 1 aparece em 'bessctl show tc'.
+  - Comandos:
+      sudo docker exec bess bessctl show pipeline | head
+      sudo docker exec bess bessctl show module sliceTAS
+      sudo docker exec bess bessctl show tc          # sliceTAS sozinho no worker 1
+      sudo docker exec bess bessctl show port        # TX em enp8s0np0Fast
+
+DEGRAU 2 — Classificação por qfi
+  - RunTask ainda repassa, mas ProcessBatch enfileira por qfi e conta por fila.
+  - TRex: 4 fluxos com qfi distintos.
+  - PASSA se: contador por fila == ofertado por fluxo (cross-check por IP interno no RX).
+
+DEGRAU 3 — Ring (sempre emite, dummy quando vazio)
+  - RunTask emite real/BE/dummy; block=false sempre. Drop do dummy no 1º hop.
+  - PASSA se: egress contínuo; dummies não vazam além do 1º hop; inter-departure estável.
+
+DEGRAU 4 — Gate temporal (GCL com deadlines diferentes)
+  - flows com period/deadline/window/offset distintos; hyperperiod = MMC.
+  - TRex: fluxos PERIÓDICOS (pkt a cada Ti) + timestamp no payload; medir no RX por fluxo.
+  - PASSA se: cada fluxo crítico cumpre seu deadline sob contenção.
+
+DEGRAU 5 — Comparação final: ENHANCED vs BÁSICO
+  - Rodar o MESMO tráfego periódico multi-deadline em duas pipelines:
+      (a) UPF básico  = bess:pre-slicetas (sem SliceTAS, só policing).
+      (b) UPF enhanced= imagem com SliceTAS (ring + gate).
+  - Métrica por fluxo (NO RECEPTOR, IP interno + HW timestamp PHC 1):
+      deadline-miss ratio, PDV, jitter inter-chegada, sob burst.
+  - RESULTADO-TÍTULO: com múltiplos deadlines distintos, o básico não honra todos;
+    o enhanced honra. Prova que timing ≠ taxa/prioridade no egress do UPF.
+```
+
+### Medição por fluxo (decisão já tomada)
+```text
+- NÃO usar PG ID do TRex (perde no decap). NÃO usar Measure interno do BESS (agrega por pacote).
+- Gerador coloca timestamp NO PAYLOAD; receptor identifica fluxo por IP interno (10.250.0.x)
+  e mede latência/jitter; enp8s0np0 no host TRex tem PTP HW Clock (PHC 1) p/ HW timestamp.
+- Egress limitado artificialmente p/ o gargalo aparecer (não 25 Gbps).
 ```
 
 ---
 
-## 9. Próximo passo imediato
+## 7. Riscos (confirmados no source)
 
 ```text
-1. Me enviar do bess (versão ~2.4.2):
-     core/modules/queue.cc, queue.h   e   protobuf/module_msg.proto
-   + a doc/uso de add_worker / attach_task (ou core/scheduler.*).
-   → eu gero o esqueleto do SliceTAS (3 arquivos) com RunTask de ring + GCL,
-     e o diff do up4.bess com attach_task(wid=1).
-2. Em paralelo (independe do módulo):
-   - Etapa T: gerador TRex periódico + timestamp no payload + medição no receptor.
-   - Etapa 0: baseline SEM gating.
-   - Preparar o isolamento de core no GRUB da VM (Passo 3).
+R1  Plugin precisa estar em bess/plugins/ ANTES de buildar a bess_build (auto-discovery no
+    env/Dockerfile). Se buildar a bess_build sem o plugin, o bessd não tem o módulo.
+R2  RunTask block=false sempre consome 100% do core dedicado (esperado; é o ring).
+    Por isso worker 1 isolado (attach_task wid=1 + isolcpus no GRUB).
+R3  attach_task no worker errado → ring divide core. Verificar em 'show tc' que worker 1
+    tem SÓ o sliceTAS; worker 0 mantém os 3 leaves originais.
+R4  Granularidade do gate = quão rápido o RunTask cicla no core dedicado. Sem outros leaves
+    e com isolcpus, cicla contínuo; o relógio-por-bytes dá o "now".
+R5  Dummy no N6 → 1º hop dropa por match (EtherType/IP do dummy). NÃO corromper CRC (FCS HW mlx5).
+R6  Versão do bess deve casar com a da imagem (2.4.x). Buildar a partir do mesmo tag.
+R7  Conjunto de fluxos infeasível (GCL sem solução) → reportar fronteira, não é bug.
+R8  hwcksum=false → ao usar HW timestamp no RX, validar que não conflita com checksum em SW.
 ```
 
 ---
 
-## 10. TL;DR
+## 8. Próximos passos (ordem de execução)
 
 ```text
-- Ring por design (decisão fixa), em CORE DEDICADO (estilo KeepON). VM tem cores sobrando.
-- "Sempre ativa" no BESS = módulo é o ÚNICO leaf de um worker dedicado + RunTask sempre emite
-  (dummy quando vazio). NÃO criar thread/loop manual — o polling do BESS já dá isso.
-- 3 passos p/ core dedicado: workers=2 → attach_task(wid=1) → isolcpus no GRUB.
-- Inserção: executeFAR:farForwardUAction -> [SliceTAS] -> .rtr; classe por 'qfi'. (CONFIRMADO)
-- C++ via rebuild (bess local + Dockerfile COPY). Medição por fluxo no receptor. Egress limitado.
-- Visitar antes: queue.cc/.h, module_msg.proto, scheduler/attach_task, Dockerfile.
+1. Escrever o plugin slice_tas (3 arquivos), espelhando sample_plugin + source.cc (ring)
+   + queue.cc (filas) + qos.cc (leitura de qfi). Validar com ./build.py --plugin (§4.1)
+   e o .bess isolado (Source->SliceTAS->Measure->Sink).
+2. DEGRAU 1: passthrough no UPF (workers=2 + attach_task wid=1) → alcançabilidade TRex.
+3. Subir degraus 2→4 conforme cada um passa.
+4. Preparar isolcpus/nohz_full no GRUB da VM (core do worker 1).
+5. Reescrever o gerador TRex p/ periódico + timestamp no payload; medição por fluxo no RX.
+6. DEGRAU 5: comparação enhanced (SliceTAS) vs básico (bess:pre-slicetas), multi-deadline.
+```
+
+---
+
+## 9. TL;DR
+
+```text
+- SliceTAS é um PLUGIN out-of-tree (bess/plugins/slice_tas) → core do BESS intocado. (CONFIRMADO)
+- Ring = Queue(enfileira) + Source(RunTask block=false sempre, dummy quando vazio). (CONFIRMADO no source)
+- Core dedicado: workers=2 + sliceTAS.attach_task(wid=1) + isolcpus no GRUB.
+- Classe por 'qfi' (1 byte, escrito por appQERLookup; lido via AddMetadataAttr/get_attr).
+- Inserir em up4.bess: executeFAR:farForwardUAction -> sliceTAS -> .rtr.
+- Build: ./build.py --plugin (local) ou bess_build com plugins/ + make docker-build (imagem).
+- Teste incremental TRex: alcançabilidade (passthrough) → qfi → ring → gate → comparação.
+- Comparação final: enhanced (ring+gate) vs básico (bess:pre-slicetas), slices c/ deadlines diferentes.
+- Medição por fluxo no RECEPTOR (IP interno + HW timestamp). Egress limitado. Dummy dropado no 1º hop.
 ```
