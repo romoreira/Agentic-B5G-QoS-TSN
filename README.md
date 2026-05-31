@@ -1,233 +1,348 @@
-# UPF como Time-Aware Shaper: Enforcement de Timing Determinístico no Egress de um User Plane Programável
+# SliceTAS no UPF: Time-Aware Shaper com Base de Tempo por Cadência de Egress
 
-Direção de pesquisa que parte do KeepON (NSDI'26) mas ataca um espaço que **ainda não está preenchido**: o 3GPP padronizou *que* o UPF deve traduzir TSN (via NW-TT), mas deixou em aberto *como* fazer enforcement de timing real no egress. Este trabalho coloca um **Time-Aware Shaper (802.1Qbv-style) dentro do UPF programável (BESS/DPDK)**, com a Mellanox como infraestrutura de medição.
-
----
-
-## 0. O que mudou em relação a versões anteriores deste documento
-
-```text
-FORA:
-- DQN / DQN-LS  → era de um testbed antigo; não faz parte deste trabalho. Removido.
-- "Ring DMA no UPF"  → artefato do KeepON (eles controlam o driver de NIC).
-                       Com Mellanox em DPDK/PMD no BESS, o driver de kernel NEM está no
-                       caminho dos pacotes. O conceito que transfere é "filas por slice +
-                       gate temporal", NÃO o ring. Removido.
-- Migrar para NIC padrão  → a novidade "hardware independence" é a do KeepON, não a sua.
-                            O UPF é servidor de operadora; ninguém liga se tem Mellanox.
-                            FIQUE na Mellanox.
-
-DENTRO:
-- UPF = Time-Aware Shaper (TAS / 802.1Qbv) no egress, por slice.
-- Posicionamento como ALTERNATIVA/preenchimento da caixa-preta do NW-TT, não implementação dele.
-- Mellanox como medição (timestamp HW) + TRex como gerador/saturador do gargalo.
-```
+Plano de engenharia para inserir um **Time-Aware Shaper (TAS, estilo 802.1Qbv) por slice no egress do BESS-UPF (`upf-epc`)**, com a base de tempo derivada da cadência de transmissão (inspiração KeepON / EPHC) em vez de PTP. Documento de trabalho, não de paper.
 
 ---
 
-## 1. O gap real (por que isto ainda não existe)
+## 0. Resumo da decisão técnica (o que já está confirmado pela pipeline)
 
-O 3GPP (Release 16) modela o 5G inteiro como **uma bridge TSN virtual**, com dois tradutores nas pontas: **DS-TT** (lado UE) e **NW-TT** (lado UPF). O **NW-TT** é o pedaço do UPF que fala TSN com o mundo externo.
-
-Mas o que o padrão de fato especificou para o NW-TT é:
+A pipeline `up4.bess` foi lida. Fatos confirmados (não suposição):
 
 ```text
-- Sincronização de tempo: carimbar timestamps gPTP, agir como transparent clock (802.1AS).
-- Mapeamento de QoS: derivar MFBR/GFBR a partir de info PSFP vinda do CNC.
+- Stack: upf-epc (OMEC). Caminho de uplink termina em:
+    executeFAR:farForwardUAction -> ports[core_ifname].rtr     ← egress N6, salto único
+- MBR atual = policing por TAXA (módulos Qos token-bucket appQERLookup/sessionQERLookup),
+  que classificam green/yellow/red e DROPAM o red (-> Sink()). NÃO há gate temporal.
+  → "MBR ≠ timing" está literalmente provado na pipeline: não existe escalonamento por tempo.
+- Já existe o módulo Timestamp na árvore (pfcpPI_timestamp::Timestamp()).
+  → medição de jitter por payload-timestamp é viável SEM depender do PG ID do TRex.
+- Egress UL vai DIRETO de executeFAR para a porta. Não há fila/buffer temporal no caminho.
 ```
 
-E o padrão é explícito: **a funcionalidade NW-TT de user plane não é obrigatória no UPF** — "pode coexistir, mas não é exigida". Ou seja, o 3GPP diz *"o UPF deve traduzir TSN"* mas **não diz como fazer enforcement de timing (gate scheduling) no egress**. Isso é caixa-preta.
-
-Por que ninguém preencheu essa caixa? Porque a literatura assume o lado errado como gargalo:
+Decisão central:
 
 ```text
-- Consenso na área: "o RAN é o gargalo dentro da bridge."
-- Logo, ~toda pesquisa 5G-TSN scheduling foca no ESCALONADOR DE RÁDIO
-  (pré-alocar grants para fluxos periódicos, alinhar com TAS no rádio).
-- O segmento Ethernet/N6 (egress do UPF) é tratado como "trivial / já resolvido".
-
-- UPFs implementados (free5gc, UPG-VPP, trabalhos eBPF/XDP, Cable) focam em
-  THROUGHPUT e LATÊNCIA MÉDIA, com QoS por prioridade — NÃO em gate scheduling
-  time-aware com enforcement no egress.
-```
-
-**A inversão que define este trabalho:** você assume o rádio coberto (O-RAN) e pergunta o oposto do consenso — *e se o egress do UPF NÃO for trivial sob contenção entre slices, e precisar de enforcement de timing real, não só de QoS por taxa?*
-
-```text
-Não encontrado na literatura: UPF que implemente TAS-style gate enforcement por slice
-no egress, como mecanismo de plano de dados real. Este é o espaço aberto.
+- Ponto de inserção do TAS: entre  executeFAR:farForwardUAction  e  ports[core_ifname].rtr.
+  Inserção cirúrgica, um único ponto. Nada upstream (decap/PDR/FAR/QER) é tocado.
+- Esforço: módulo BESS novo em C++ (~centenas de linhas), userspace, SEM driver.
+- Base de tempo: contador de bytes/pacotes no RunTask do módulo (estilo EPHC), não PTP.
+- Anel/saturação: manter egress sempre transmitindo (dummy quando não há dado) estabiliza
+  a base de tempo contra o jitter do task scheduler do BESS. Este é o ponto fraco real do
+  TAS em software, e é exatamente o que o "anel" do KeepON resolve.
+- Dummy: pacote MARCADO (EtherType reservado / IP buraco-negro), descartado no 1º hop
+  controlado por regra de match. NÃO corromper CRC (evita risco de FCS em HW na Mellanox).
 ```
 
 ---
 
-## 2. Premissa de fronteira (declarar como escopo)
+## 1. Arquivos que você deve inspecionar e me enviar (para fechar a decisão de código)
 
+Já vi: `up4.bess`, `upf_bringup.sh`, `traffic_model.py`, `run_trex_dynamic_4slice.py`.
+Para uma decisão de inserção **pura** (sem suposição), faltam estes. Em ordem de prioridade:
+
+### Prioridade 1 — definem SE e COMO o módulo é construído
 ```text
-[ UE ] --rádio (Uu)--> [ O-RAN: gNB + fronthaul ] --N3 (GTP-U)--> [ UPF ] --N6 (Eth)--> [ DN / TSN ]
-   \________ assumido determinístico via O-RAN (PREMISSA) ________/      \__ domínio DESTE trabalho __/
+[ ] conf/upf.jsonc
+      → mode (dpdk/sim/cndp), workers, hwcksum, tabelas, enable_slice_metering.
+        Decide quantos workers/cores e se a Mellanox está mesmo em DPDK no caminho.
+
+[ ] A árvore de módulos do BESS (como o build aceita módulos novos):
+      sudo docker exec bess ls -la /opt/bess/core/modules/ | head -60
+      sudo docker exec bess ls -la /opt/bess/core/modules/qos.*       # referência: Qos
+      sudo docker exec bess ls -la /opt/bess/core/modules/queue.*     # referência: Queue
+      sudo docker exec bess ls -la /opt/bess/core/modules/timestamp.* # referência: Timestamp/Measure
+      → confirma a API de módulo (ProcessBatch/RunTask) da SUA versão do BESS e dá
+        2 templates prontos (Qos = classificação por campos; Queue = task de egress).
+
+[ ] Como o container do BESS foi buildado (Dockerfile / imagem):
+      sudo docker inspect bess --format '{{.Config.Image}}'
+      sudo docker exec bess cat /opt/bess/core/modules/.gitignore 2>/dev/null
+      sudo docker exec bess bessctl show version
+      → decide se dá para recompilar um módulo dentro do container ou se precisa
+        rebuildar a imagem (muda totalmente o ciclo de deploy/teste).
 ```
 
-- **UE→UPF:** assumido timing-controlado via O-RAN (grants de rádio, eCPRI/PTP no fronthaul). Premissa, não resultado.
-- **UPF→DN (egress N6):** sob seu controle. O UPF clássico só faz QER/MBR (taxa), não timing. Sob contenção, o slice crítico sofre jitter e deadline miss mesmo com MBR.
+### Prioridade 2 — definem a CLASSIFICAÇÃO por slice e a base de tempo
+```text
+[ ] conf/parser.py  (referenciado por up4.bess: Parser, table_size_*, atributos)
+      → confirma quais metadados existem no pacote no ponto de inserção: qfi, fseid,
+        qer_id, src_iface. Decide o campo de classificação do slice no TAS
+        (qfi já é escrito por appQERLookup; é o candidato natural).
 
-Por que isso legitima o UPF como endpoint: com o rádio assumido determinístico, o **UPF-egress-N6 é o originador do tráfego no domínio TSN a jusante** — estruturalmente equivalente ao *talker* do KeepON. O UPF é o time-aware shaper em nome do UE, no único segmento onde TAS sobre Ethernet faz sentido.
+[ ] conf/ports.py  (port.Port, setup_port, .rtr, .bpf)
+      → mostra o que ".rtr" realmente é (provável Merge/checksum + PMDPort) e como o
+        egress é dirigido. Confirma se há task scheduler explícito ou PMDPort puxando.
 
-> Limitação a declarar: sincronização de relógio entre o domínio RAN e o schedule N6 é trabalho futuro. O determinismo é medido **a partir do egress do UPF**.
+[ ] bessctl show pipeline   (estado RUNTIME, não só o arquivo)
+      sudo docker exec bess bessctl show pipeline
+      sudo docker exec bess bessctl show tc        # task classes / workers / scheduling
+      sudo docker exec bess bessctl show worker
+      → REVELA a granularidade temporal real do scheduler (o limite duro do seu gate).
+```
+
+### Prioridade 3 — definem a MEDIÇÃO de timing
+```text
+[ ] Como você captura/contабiliza hoje no N6 (você disse: "só conta pacotes").
+      sudo docker exec bess bessctl show module <porta core>   # contadores
+      → confirma se há Measure disponível ou se precisa adicionar Timestamp+Measure.
+
+[ ] Capacidade de timestamp HW da Mellanox no RX (lado receptor):
+      ethtool -T <iface_rx>
+      → decide se o jitter é medido por HW timestamp (preferível) ou por
+        Timestamp/Measure do BESS no payload (sobrevive ao decap).
+```
+
+> Com Prioridade 1 + 2 eu te dou a assinatura exata do módulo (gates in/out, atributos
+> de metadata lidos, estrutura da GCL e do contador-relógio) e o diff no `up4.bess`.
+> Prioridade 3 fecha o lado da medição.
 
 ---
 
-## 3. O que transfere do KeepON (e o que NÃO)
-
-| Ideia KeepON | Vai para o UPF? | Forma no UPF |
-|---|---|---|
-| Determinismo de TX na origem | Sim (conceito) | UPF-egress-N6 como origem no domínio TSN |
-| Continuous-Pacing PMD + dummies | **Não** | Sem dummies/CRC corrompido no N6; risco de FCS em HW; desnecessário p/ deadlines de ms |
-| Ring DMA + inserção por reposição | **Não** | Mellanox em DPDK; driver fora do caminho. Vira: filas por slice + gate temporal |
-| EPHC (relógio por contagem de pkt) | **Não** | Use relógio PTP do host + timestamp HW da Mellanox |
-| Isolamento por partição de ring | Sim (reinterpretado) | Filas/classes por slice (TEID/QFI/UE-IP) no BESS |
-| Granularidade 8 ns | **Não alegar** | Scheduler de software = dezenas–centenas de ns. Suficiente p/ ms; NÃO é TSN HW |
-
-**Resumo:** transfere-se a *posição* (UPF = endpoint determinístico do N6) e a *abstração* (gate temporal por slice). Não se transfere a *implementação* (pacing de NIC + dummies + ring).
-
----
-
-## 4. Mecanismo proposto: TAS-UPF (módulo no BESS)
+## 2. Arquitetura do módulo (esqueleto conceitual)
 
 ```text
-   N3 (GTP-U)                          UPF (BESS, Mellanox/DPDK PMD)                       N6 (Ethernet)
-  ───────────►  [Decap GTP-U] → [PDR/FAR] → [QER/MBR] → [SliceClassifier] → [ TAS-UPF ] → [PMD TX] ──►
-                                              (taxa)      (TEID/QFI/UE-IP)   (gate por slice)
-                                                                                  │
-                                                                          [ GCL por slice ]
-                                                                          gate Gold aberto em janelas reservadas
-                                                                          Silver/Bronze em janelas residuais
-                                                                          Noise capado/atrasado sob pressão
-
-   Medição:  TRex satura o gargalo N6  |  receptor com timestamp HW (Mellanox/i210) mede PDV/jitter por slice
+        executeFAR:farForwardUAction
+                  │
+                  ▼
+        ┌───────────────────────────── SliceTAS (módulo BESS novo) ─────────────────────┐
+        │  ProcessBatch():                                                               │
+        │    classifica pkt por slice (qfi / fseid / IP interno) → fila[slice]           │
+        │                                                                                │
+        │  RunTask()  (chamado pelo scheduler do BESS):                                  │
+        │    now = base_de_tempo()          # contador de bytes/pkt egressados (EPHC)    │
+        │    gate = GCL.gate_aberto(now)    # qual slice pode sair nesta janela          │
+        │    se fila[gate] não vazia: emite pkt real                                     │
+        │    senão (manter cadência):       emite DUMMY marcado  ← "anel"                │
+        └───────────────────────────────────┬────────────────────────────────────────────┘
+                                             ▼
+                                   ports[core_ifname].rtr  → N6
+                                             │
+                                   (1º hop controlado: regra de match descarta DUMMY)
 ```
 
-Componentes:
+Componentes mínimos:
 
 ```text
-1. SliceClassifier  — classifica pós-decap por TEID/QFI/UE-IP em classes (Gold/Silver/Bronze/Noise).
-2. TAS-UPF          — Time-Aware Shaper: cada classe tem um "gate" controlado por uma Gate Control
-                      List (GCL) cíclica. Gold transmite só em janelas reservadas; demais no residual.
-                      É o 802.1Qbv trazido para dentro da pipeline do UPF, em software.
-3. GCL builder      — gera a GCL a partir de período/deadline de cada slice (offline ou via PFCP online).
-4. Medição          — TRex gera os slices GTP-U e satura N6; receptor com timestamp HW mede o egress.
+1. Classificador     — casa o slice por um campo JÁ presente (qfi escrito por appQERLookup).
+2. N filas           — uma por slice (Gold/Silver/Bronze/Noise).
+3. GCL               — tabela cíclica {janela → slice permitido}. Reconfigurável via arg.
+4. Base de tempo     — contador de bytes/pacotes egressados → "now" sem PTP (EPHC-like).
+5. Saturação (anel)  — emite dummy marcado quando o gate aberto não tem dado real,
+                       para o RunTask rodar contínuo e a base de tempo ficar estável.
+6. Dummy drop        — 1º hop (módulo BESS de saída OU receptor) dropa por match.
 ```
 
-Nota sobre granularidade: o TAS-UPF opera no ritmo do poll loop do BESS/DPDK (dezenas–centenas de ns). Isso é ordens de magnitude pior que os 3.7 ns do KeepON, e tudo bem — slices móveis têm deadlines de ms. A alegação é **"timing-aware / TAS-style determinism no plano de dados móvel"**, jamais "garantia TSN de hardware".
-
----
-
-## 5. Baselines (progressão limpa, sem DQN)
+Mapeamento KeepON → SliceTAS:
 
 ```text
-B0  UPF default        — forwarding pós-decap + QER. Mostra custo de não reservar timing.
-B1  MBR fixo           — taxas estáticas por slice. Mostra que taxa não garante timing sob burst.
-B2  Prioridade estrita — strict-priority/WRR por slice (sem gate temporal). Melhor que MBR, mas
-                         ainda sem isolamento temporal — baseline-chave: separa "prioridade" de "timing".
-B3  HW-assisted        — SO_TXTIME/ETF/TAPRIO ou scheduling da Mellanox, se disponível no caminho.
-                         Comparação contra timing assistido por hardware.
-B4  NW-TT conceitual   — mapeamento QoS estilo 3GPP (MFBR/GFBR via PSFP), SEM gate enforcement.
-                         Baseline que representa "o que o padrão entrega hoje".
-P   TAS-UPF (proposto) — gate temporal por slice (802.1Qbv) no egress do UPF.
-                         Mostra o ganho do enforcement de TIMING que o padrão deixou em aberto.
-```
-
-O par **B2 vs P** é o experimento que prova a tese: prioridade refinada não dá isolamento temporal; só o gate temporal dá. O par **B4 vs P** é o argumento contra o estado da arte (o que o NW-TT entrega vs. o que falta).
-
----
-
-## 6. Métricas
-
-```text
-Slice crítico:  shortage Gold, throughput Gold, PDV Gold, jitter inter-chegada Gold,
-                deadline miss ratio, slot/gate violation ratio
-Sistema:        utilização N6, throughput não-Gold, fairness entre não-críticos,
-                overhead do TAS-UPF (CPU do core de poll), latência da pipeline BESS,
-                latência de reconfiguração de GCL via PFCP
-Determinismo:   p99/max jitter, spike de atraso por burst, tempo de recuperação pós-burst
-```
-
-> Honestidade de medição: reporte a granularidade real do poll loop. Use timestamp HW da Mellanox/i210 no receptor para PDV/jitter no N6. Não compare contra os 3.7 ns do KeepON — domínios e granularidades diferentes.
-
----
-
-## 7. Plano de implementação
-
-```text
-Fase 1 — Medir o gargalo (sem código novo de scheduling)
-  TRex gera 4 slices GTP-U; satura N6; mede jitter/PDV por slice no egress sob contenção.
-  Compara B0/B1/B2. → prova que MBR e prioridade NÃO resolvem timing. (motivação do paper)
-
-Fase 2 — TAS-UPF no BESS (a contribuição)
-  módulo SliceClassifier + módulo de gate por classe + GCL cíclica.
-  Gold em janelas reservadas; residual p/ demais; Noise capado sob pressão.
-  → primeiro TAS-style enforcement no egress de um UPF programável.
-
-Fase 3 — GCL dinâmica via PFCP
-  reconfigurar a GCL online via pfcpsim/pfcpctl (mudar reserva sem derrubar sessão).
-  → UPF que ajusta o schedule de timing em tempo de execução.
-
-Fase 4 — (opcional) comparação contra NW-TT conceitual / HW-assisted
-  modelar B4; comparar contra scheduling da Mellanox se estiver no caminho DPDK.
+CP-PMD (satura link)          → RunTask emite dummy p/ manter cadência
+EPHC (relógio por contagem)   → contador de bytes/pkt no RunTask
+Scheduled insertion (slot)    → GCL abre gate do slice na janela
+Ring partitioning             → N filas por slice
+Dummy morre no 1º switch CRC  → dummy marcado morre no 1º hop por match (sem CRC)
 ```
 
 ---
 
-## 8. Riscos e mitigações
+## 3. Estratégia de inserção: incremental, módulo a módulo
 
+A regra de ouro: **cada etapa deixa a pipeline funcional e mensurável.** Nunca inserir o TAS completo de uma vez. Ordem proposta, do menos ao mais arriscado.
+
+### Etapa 0 — Baseline mensurável (NENHUM código de scheduling)
+Objetivo: provar que o setup atual NÃO tem isolamento temporal, e ter números de referência.
 ```text
-R1  Alegar "garantia TSN HW"        → use "TAS-style timing-aware enforcement no plano de dados".
-R2  Premissa O-RAN questionada       → escopo declarado; mede-se a partir do egress UPF.
-R3  Granularidade de software        → reporte poll loop; argumente suficiência p/ deadlines de ms.
-R4  "Já existe NW-TT"                 → NW-TT especifica sync+QoS, NÃO gate enforcement no egress
-                                        (não obrigatório no UPF). Seu mecanismo preenche essa lacuna.
-R5  Mellanox em DPDK → driver de kernel fora do caminho
-                                     → por isso o mecanismo é módulo BESS, não driver. (vantagem, não bug)
-R6  Confundir DL/UL                   → fixe a direção; egress N6 (UL) é o foco; UPF como originador no DN.
+- Inserir SÓ medição: Timestamp no ingress + Measure no egress (ou HW timestamp no RX).
+- Rodar tráfego periódico (ver Etapa T abaixo) com contenção entre slices.
+- Medir jitter/PDV por slice com a pipeline ATUAL (passthrough).
+- Resultado esperado: sob burst, Gold sofre jitter/atraso mesmo com MBR. (motivação)
+```
+
+### Etapa 1 — Módulo passthrough (esqueleto, sem lógica)
+Objetivo: validar build, deploy e inserção sem mudar comportamento.
+```text
+- Criar SliceTAS que só repassa o batch (ProcessBatch → EmitPacket, sem fila, sem task).
+- Inserir entre executeFAR:farForwardUAction e .rtr.
+- Verificar: pipeline carrega, throughput inalterado, zero drops.
+- Se algo quebrar aqui, é build/inserção — não lógica. Isola o risco.
+```
+
+### Etapa 2 — Classificação + filas (sem gate ainda)
+Objetivo: provar que o slice é identificável no ponto de inserção.
+```text
+- SliceTAS classifica por slice e conta por fila (contadores por slice).
+- Ainda emite tudo imediatamente (FIFO por fila, sem janela temporal).
+- Verificar: contadores por slice batem com o tráfego ofertado. Sem gate ainda.
+```
+
+### Etapa 3 — Base de tempo (contador-relógio), ainda sem gate
+Objetivo: validar o "now" derivado de bytes antes de usá-lo para decidir.
+```text
+- Adicionar o contador de bytes/pkt e expor "now" como métrica.
+- Comparar "now" contra o relógio do sistema sob carga: medir o drift/jitter da base.
+- Decidir se precisa de saturação (dummy) já aqui ou se o task roda contínuo o bastante.
+```
+
+### Etapa 4 — Gate temporal (o TAS de verdade)
+Objetivo: introduzir a GCL e o isolamento por janela.
+```text
+- GCL mínima: Gold tem janela reservada; demais no residual.
+- RunTask consulta gate aberto por "now" e emite só o slice permitido.
+- Medir jitter/PDV por slice de novo. Comparar contra Etapa 0.
+- EXPERIMENTO-CHAVE: prioridade estrita (Etapa 2 FIFO) vs gate temporal (Etapa 4).
+  Se o gate ganha em PDV/deadline sob burst, a tese está provada.
+```
+
+### Etapa 5 — Saturação/anel (só se Etapa 3 mostrar base instável)
+Objetivo: estabilizar a base de tempo emitindo dummy marcado.
+```text
+- Emitir dummy marcado quando o gate aberto não tem dado real.
+- Adicionar drop do dummy no 1º hop (regra de match).
+- Medir overhead (banda gasta em dummy) e ganho de estabilidade da base.
+- Se a base já era estável sem dummy, ESTA ETAPA É OPCIONAL — registre isso honestamente.
+```
+
+### Etapa 6 — GCL reconfigurável online
+Objetivo: mudar a reserva sem recarregar a pipeline.
+```text
+- Expor a GCL como comando de módulo (bessctl) ou via arg atualizável.
+- Opcional: amarrar à modificação PFCP (pfcpsim/pfcpctl) para mudar reserva em runtime.
+```
+
+### Etapa T — Tráfego periódico (pré-requisito das Etapas 0+)
+Necessária independしente do módulo. O gerador atual é contínuo-por-taxa, sem deadline.
+```text
+- Migrar de STLTXCont(pps) com reload de 1s para tráfego PERIÓDICO (pkt a cada T).
+- Embutir timestamp de TX NO PAYLOAD (sobrevive ao decap GTP-U).
+- Slice identificado pelo IP interno (10.250.0.x), que também sobrevive ao decap.
+- Medir no RX por payload-timestamp ou HW timestamp — NÃO por PG ID (que se perde).
 ```
 
 ---
 
-## 9. Título e contribuições
+## 4. Deploy e ciclo de teste (lento, reversível)
 
-**Título sugerido:**
-```text
-TAS-UPF: Trazendo o Time-Aware Shaper para Dentro do User Plane Programável 5G
-```
-Alternativo:
-```text
-Preenchendo a Caixa-Preta do NW-TT: Enforcement de Timing Determinístico
-por Slice no Egress de um UPF Programável
+Princípio: **toda mudança é reversível em 1 comando** (recarregar `up4.bess` original).
+
+### 4.1 Snapshot antes de qualquer coisa
+```bash
+# Guardar a pipeline original e a config
+sudo docker exec bess cat /opt/bess/bessctl/conf/up4.bess > up4.bess.orig
+sudo docker exec bess cat /opt/bess/bessctl/conf/upf.jsonc > upf.jsonc.orig
+# Guardar imagem do container (rollback total)
+sudo docker commit bess bess:pre-slicetas
 ```
 
-**Contribuições:**
+### 4.2 Ciclo de deploy de um módulo novo (depende da Prioridade 1)
+Dois cenários, decididos pelo Dockerfile/imagem:
 ```text
-1. Identificação do gap: o NW-TT do 3GPP especifica sincronização e mapeamento de QoS,
-   mas deixa o enforcement de timing no egress do UPF como caixa-preta opcional.
-2. Inversão do consenso: a literatura 5G-TSN assume o rádio como gargalo; este trabalho
-   mostra que o egress do UPF precisa de enforcement de TIMING (não só QoS) sob contenção.
-3. TAS-UPF: um Time-Aware Shaper (802.1Qbv-style) implementado na pipeline do BESS/DPDK,
-   com gate por slice classificado por TEID/QFI/UE-IP — sem ring de NIC, sem modificar driver.
-4. GCL reconfigurável online via PFCP.
-5. Avaliação em testbed (TRex + BESS-UPF + Mellanox para timestamp HW), com o par B2-vs-P
-   (prioridade vs. gate temporal) provando que só o timing dá isolamento determinístico.
+A) Build dentro do container (se o /opt/bess tem toolchain):
+   - copiar slice_tas.cc/.h para /opt/bess/core/modules/
+   - recompilar: (dentro do container) ./build.py  ou  make -C core
+   - reiniciar bess + recarregar up4.bess
+
+B) Rebuild da imagem (se o container é "magro", sem toolchain):
+   - adicionar o módulo ao código-fonte do upf-epc/bess
+   - rebuildar a imagem Docker do bess
+   - trocar a imagem no compose/run
+```
+> Qual cenário vale só sai depois de ver `docker inspect` + `ls /opt/bess/core`.
+
+### 4.3 Inserir o módulo na pipeline (diff mínimo no up4.bess)
+```python
+# ANTES (linha real da sua pipeline):
+# executeFAR:farForwardUAction -> ports[parser.core_ifname].rtr
+
+# DEPOIS (Etapa 1, passthrough):
+executeFAR:farForwardUAction \
+    -> sliceTAS::SliceTAS() \
+    -> ports[parser.core_ifname].rtr
+```
+
+### 4.4 Validação a cada etapa
+```bash
+# Pipeline carregou?
+sudo docker exec bess bessctl show pipeline | head -20
+# Módulo está no caminho e processando?
+sudo docker exec bess bessctl show module sliceTAS
+# Sem drops inesperados?
+sudo docker exec bess bessctl show module sliceTAS | grep -i drop
+# Throughput preservado (Etapa 1)?
+sudo docker exec bess bessctl show port
+```
+
+### 4.5 Rollback (sempre disponível)
+```bash
+# Voltar a pipeline original
+sudo docker cp up4.bess.orig bess:/opt/bess/bessctl/conf/up4.bess
+sudo docker exec bess bessctl run file /opt/bess/bessctl/conf/up4.bess
+# OU rollback total da imagem
+sudo docker stop bess && sudo docker run ... bess:pre-slicetas
 ```
 
 ---
 
-## 10. Recomendação final
+## 5. Critérios de sucesso por etapa (o que medir)
 
 ```text
-- NÃO transponha KeepON para o UE (rádio não tem controle de egresso; O-RAN cobre isso).
-- NÃO use ring de NIC nem dummies — Mellanox está em DPDK, driver fora do caminho.
-- FIQUE na Mellanox: use para timestamp HW e saturar o gargalo com TRex.
-- A novidade não é "UPF como bridge TSN" (padronizado e vago) — é o ENFORCEMENT DE TIMING
-  (TAS/gate por slice) que o NW-TT deixou em aberto, implementado na pipeline do BESS.
-- Experimento decisivo: B2 (prioridade) vs P (gate temporal). Se o gate ganha em PDV/deadline
-  sob burst, a tese está provada.
-- Alegação sempre em "TAS-style timing-aware", nunca "garantia TSN de hardware".
+Etapa 0  baseline      → jitter/PDV por slice com pipeline atual; Gold sofre sob burst.
+Etapa 1  passthrough   → throughput == baseline, drops == 0. (valida build/inserção)
+Etapa 2  classific.    → contadores por slice == tráfego ofertado por slice.
+Etapa 3  base de tempo → drift("now" vs system clock) medido; decide necessidade de anel.
+Etapa 4  gate (TAS)    → PDV/deadline-miss Gold sob burst MENOR que Etapa 0 e que FIFO.
+                         ESTE é o número-título: gate temporal vs prioridade.
+Etapa 5  anel (opc.)   → base de tempo mais estável; custo em banda de dummy quantificado.
+Etapa 6  GCL online    → reserva muda em runtime sem reload; latência de reconfiguração.
+```
+
+Métrica-título do trabalho:
+```text
+PDV / deadline-miss do Gold sob burst:   FIFO-por-prioridade  vs  SliceTAS (gate temporal)
+Se o gate vence, prova-se que timing ≠ taxa/prioridade no egress do UPF.
+```
+
+---
+
+## 6. Riscos técnicos (específicos deste setup)
+
+```text
+R1  Granularidade do task scheduler do BESS limita o gate.
+    → medir em `bessctl show tc/worker`; usar anel (saturação) se o jitter do task for alto.
+R2  Recompilar módulo pode exigir rebuild da imagem (container magro).
+    → checar Dockerfile ANTES; ter bess:pre-slicetas para rollback.
+R3  Dummy no N6 polui a rede se não houver drop no 1º hop.
+    → você já resolveu: 1º hop controlado dropa por match. NÃO corromper CRC.
+R4  Medição por PG ID do TRex se perde no decap (problema conhecido).
+    → timestamp no PAYLOAD + slice por IP interno. Não usar PG ID p/ RX.
+R5  Tráfego contínuo-por-taxa não tem deadline.
+    → Etapa T: tráfego periódico antes de qualquer medição de determinismo.
+R6  Mellanox em DPDK → driver de kernel fora do caminho.
+    → por isso o mecanismo é módulo BESS, não driver. (confirmar mode em upf.jsonc)
+```
+
+---
+
+## 7. Próximo passo imediato
+
+```text
+1. Enviar arquivos da Prioridade 1 (upf.jsonc, ls de core/modules, docker inspect/version).
+   → com isso defino a assinatura exata do SliceTAS e o cenário de build (A ou B).
+2. Enviar Prioridade 2 (parser.py, ports.py, show pipeline/tc/worker).
+   → com isso defino o campo de classificação e a granularidade real do gate.
+3. Rodar Etapa 0 (baseline) + Etapa T (tráfego periódico) em paralelo ao desenvolvimento
+   do módulo passthrough (Etapa 1). São independentes.
+```
+
+---
+
+## 8. Mapa rápido (TL;DR)
+
+```text
+- Ponto de inserção:  executeFAR:farForwardUAction -> [SliceTAS] -> .rtr   (confirmado)
+- O gap é real:        pipeline só faz policing por taxa; zero gate temporal (confirmado)
+- Inspiração KeepON:   anel = base de tempo por cadência de egress, p/ não depender de PTP
+- Dummy:               marcado, drop no 1º hop controlado, sem corromper CRC
+- Esforço:             módulo BESS C++ userspace, ~centenas de linhas, sem driver
+- Medição:             payload-timestamp (sobrevive ao decap) + slice por IP interno
+- Build incremental:   Etapas 0→6, cada uma funcional e reversível
+- Faltam p/ decisão pura: upf.jsonc, core/modules, parser.py, ports.py, show tc/worker
 ```
