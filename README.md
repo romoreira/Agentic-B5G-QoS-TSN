@@ -1,192 +1,204 @@
 # SliceTAS no UPF: Time-Aware Shaper com Base de Tempo por Cadência de Egress
 
-Plano de engenharia para inserir um **Time-Aware Shaper (TAS, estilo 802.1Qbv) no egress do BESS-UPF (`upf-epc`)**, dando isolamento temporal a **múltiplos fluxos críticos com deadlines distintos** que disputam o egress N6 com tráfego concorrente/best-effort. Base de tempo derivada da cadência de transmissão (inspiração KeepON / EPHC), não de PTP. Documento de trabalho.
+Plano de engenharia para dar **isolamento temporal (gating estilo TAS / 802.1Qbv) a múltiplos fluxos críticos com deadlines distintos** no egress N6 de um BESS-UPF (`upf-epc`), em contenção com tráfego concorrente/best-effort. Inspiração KeepON (cadência de egress como base de tempo, em vez de PTP). Documento de trabalho.
 
-> **Status:** decisão de inserção FECHADA. Pipeline, build, classificação, scheduling e medição confirmados a partir dos dumps reais da VM. Resta apenas localizar o source-tree do BESS dentro do container (ver §1).
+> **Status:** decisão de inserção fechada. **Mudança importante nesta versão:** a imagem do
+> BESS é **só-binário** (sem source C++) → módulo C++ próprio NÃO é viável in-container.
+> O caminho passa a ser **TAS montado com primitivas que o BESS já expõe** (Split/Queue +
+> traffic-class scheduler via `add_tc`), configurado em Python no `up4.bess`, sem recompilar.
 
 ---
 
-## Terminologia
+## Terminologia e baseline
 
-Sem tiers comerciais (Gold/Silver/Bronze). Classe por **requisito temporal**:
-
+Sem tiers comerciais. Classe por **requisito temporal**:
 ```text
-- Fluxo CRÍTICO : tem período e deadline. VÁRIOS, com deadlines DIFERENTES.
-                  A GCL protege cada um com janelas reservadas.
+- Fluxo CRÍTICO : período + deadline. VÁRIOS, com deadlines DIFERENTES. A GCL/gating protege cada um.
 - CONCORRENTE / BEST-EFFORT : sem deadline. Usa capacidade residual.
-O TAS precisa honrar o conjunto {C1..Cn} simultaneamente — problema clássico de GCL.
+```
+
+Baseline do paper (registrado pelo autor como "BESS com TSN e sem"):
+```text
+- SEM gating temporal : pipeline atual (só policing por taxa via Qos). Egress imediato.
+- COM gating temporal : pipeline + SliceTAS (gating por fluxo no egress).
+Comparação: deadline-miss/PDV por fluxo crítico sob burst, um contra o outro.
 ```
 
 ---
 
-## 0. Fatos confirmados pelos dumps (não suposição)
+## 0. Fatos confirmados pelos dumps da VM (não suposição)
 
 ```text
-BUILD
-- Imagem: upf-bess:2.4.2-dev-mlx5 (build 285b658-dirty → árvore já modificável).
-- Toolchain DENTRO do container: g++ e make presentes. → CENÁRIO A (compilar in-container).
-- PENDENTE: /opt/bess/core/modules/ NÃO existe nesse path. O source do BESS está em outro
-  lugar na imagem. É a ÚNICA peça de localização que falta (ver §1).
+IMAGEM / BUILD  ← MUDANÇA NESTA VERSÃO
+- Imagem: upf-bess:2.4.2-dev-mlx5 (build 285b658-dirty).
+- find por qos.cc / module_msg.proto / pasta modules do BESS → VAZIO.
+- find por bessd/bessctl → /usr/bin/bessd, /usr/bin/bessctl (BINÁRIOS).
+- /opt/bess/bessctl existe (scripts de controle + up4.bess), mas NÃO há source C++.
+- CONCLUSÃO: imagem SÓ-BINÁRIO. Compilar módulo C++ in-container é INVIÁVEL.
+  → Plano A (módulo C++ próprio) só com rebuild da imagem por fora (pesado, ver §1B).
+  → Plano PREFERIDO: TAS via primitivas existentes do BESS, em Python (§2). Sem recompilar.
 
 PIPELINE / INSERÇÃO
-- mode = "dpdk", workers = 1, hwcksum = false.
+- mode="dpdk", workers=1, hwcksum=false.
 - Egress N6 (uplink) confirmado:
     executeFAR:farForwardUAction
-      -> enp8s0np0Merge -> enp8s0np0SrcEther(Update) -> enp8s0np0_measure(Measure)
+      -> enp8s0np0Merge -> SrcEther(Update) -> enp8s0np0_measure(Measure)
       -> enp8s0np0QSplit(WorkerSplit) -> enp8s0np0Q0FastPO(QueueOut) -> PMDPort(N6)
-- Ponto de inserção do SliceTAS: imediatamente após executeFAR:farForwardUAction,
-  ANTES de enp8s0np0Merge.
+- Ponto de inserção do gating: logo após executeFAR:farForwardUAction, antes de enp8s0np0Merge.
 
 CLASSIFICAÇÃO
-- 'qfi' é escrito por appQERLookup::Qos (values=[{'attr_name':'qfi'}]) e está disponível
-  como metadata no ponto de inserção. → campo natural p/ identificar cada fluxo crítico.
-- IP interno do UE (10.250.0.x) sobrevive ao decap → identificador alternativo/cross-check.
+- 'qfi' escrito por appQERLookup::Qos, disponível como metadata no ponto de inserção. → chave do fluxo.
+- IP interno do UE (10.250.0.x) sobrevive ao decap → identificador no RECEPTOR e cross-check.
 
 SCHEDULING (limite duro do gate)
-- show tc: worker 0 roda policy=round_robin entre 3 leaves
-  (enp7s0np0Q0FastPI, enp8s0np0Q0FastPI, pfcpPI). 1 worker, 1 core.
-- Egress é PMDPort DRENADO pelo poll loop em round-robin — SEM noção de tempo.
-  → A granularidade/jitter do gate é limitada por esse poll loop. (ver R1 e §2)
-- ports.py JÁ usa bess.add_tc(policy="rate_limit", resource="count", ...) p/ o slow path.
-  → o scheduler do BESS sabe rate-limitar tasks; primitiva reutilizável p/ o gate.
+- show tc: worker 0 = round_robin entre 3 leaves; 1 worker, 1 core.
+- Egress PMDPort drenado por poll loop round-robin, SEM timing fino.
+- ports.py JÁ usa bess.add_tc(policy="rate_limit", resource="count", limit=...) no slow path.
+  → o TC scheduler do BESS é a primitiva de gating reutilizável (sem C++).
 
-MEDIÇÃO (resolvida)
-- measure_upf=true → Timestamp+Measure JÁ presentes nas duas portas
-  (enp7s0np0_timestamp/_measure e enp8s0np0_timestamp/_measure). Latência já instrumentada.
-- RX no host TRex (enp8s0np0): ethtool -T mostra hardware-receive + PTP Hardware Clock 1.
-  → jitter mensurável por HW timestamp de verdade.
-- Problema do PG ID que se perde no decap: contornado por Measure (payload) + IP interno.
+MEDIÇÃO  ← AJUSTE IMPORTANTE
+- O Measure interno do BESS AGREGA por pacote na pipeline; NÃO diferencia por fluxo.
+  (autor já validou isso na prática). → NÃO serve como métrica por slice do paper.
+- Métrica por fluxo TEM de ser no RECEPTOR (host TRex): ler IP interno (10.250.0.x)
+  + timestamp colocado NO PAYLOAD pelo gerador. enp8s0np0 no host TRex tem PTP HW Clock (PHC 1).
+- Measure interno fica como sanity-check AGREGADO apenas.
 
 CAPACIDADE
-- Portas a 25,000 Mbps (25 GbE), NÃO 1 Gbps. A contenção precisa empurrar perto de 25 Gbps
-  OU o egress deve ser limitado artificialmente no experimento p/ o gargalo importar.
+- Portas 25 GbE. DECISÃO DO AUTOR: limitar artificialmente (NÃO usar 25 Gbps).
+  → egress limitado a um teto baixo (ex.: centenas de Mbps) p/ o gargalo aparecer.
 ```
 
 ---
 
-## 1. Único item pendente para a decisão 100% pura
+## 1. Caminhos de implementação
 
+### 1A. PREFERIDO — TAS via primitivas do BESS (sem C++, sem rebuild)
 ```text
-[ ] Localizar o source-tree do BESS dentro do container (para Cenário A de build):
-      sudo docker exec bess sh -c 'find / -name "qos.cc" 2>/dev/null'
-      sudo docker exec bess sh -c 'find / -name "*.bnf" 2>/dev/null | head'
-      sudo docker exec bess sh -c 'find / -name "build.py" -path "*bess*" 2>/dev/null'
-      sudo docker exec bess sh -c 'ls -d /bess* /opt/* 2>/dev/null'
-    → revela onde ficam modules/, o build.py e os protobufs (.proto/.bnf) do módulo.
-      Com isso, o esqueleto do SliceTAS (.cc/.h/.proto) é gerado nos caminhos certos.
+- Montar a sub-pipeline de gating no up4.bess (Python): Split/WildcardMatch por 'qfi'
+  → Queue por fluxo → TC scheduler (add_tc) controlando a drenagem de cada fila.
+- Ciclo de teste: editar .bess + recarregar (segundos). Reversível.
+- Limitação: fica restrito às políticas de TC do binário (rate_limit / round_robin /
+  weighted_fair / ...). NÃO é GCL 802.1Qbv arbitrária, mas é gating temporal por fila —
+  suficiente p/ "isolamento temporal vs policing por taxa".
+
+ÚNICO PENDENTE p/ confirmar quão longe vai sem C++:
+  [ ] listar as políticas de TC que ESTE binário suporta:
+        sudo docker exec bess bessctl run "help add_tc" 2>/dev/null || true
+        sudo docker exec bess bessctl show tc
+        # e checar a doc/strings do binário p/ políticas disponíveis:
+        sudo docker exec bess sh -c 'bessd --help 2>&1 | head -40'
+      → confirma se há policy capaz de janela temporal (ex.: rate_limit por 'cycle'/tempo)
+        ou só por 'count'/'bit'. Define o teto do Plano 1A.
 ```
 
-Tudo o mais para decidir já está nos dumps.
+### 1B. FALLBACK — módulo C++ próprio (só se 1A não bastar)
+```text
+- Requer rebuild da imagem por fora (não in-container):
+    - clonar o source do bess/upf-epc na versão 2.4.2 (-mlx5),
+    - adicionar slice_tas.{cc,h} em core/modules/ + entrada no module_msg.proto,
+    - rebuildar a imagem Docker (com suporte mlx5) e trocar no compose/run.
+- Ciclo pesado (build do BESS+mlx5). Use só se o TC scheduler não der gating suficiente.
+- Vantagem: GCL arbitrária, base de tempo por contagem de bytes (EPHC), dummy/anel sob controle.
+```
+
+> Recomendação: começar por 1A. Só migrar p/ 1B se a Etapa 3/4 mostrar que o gating por TC
+> não honra os deadlines com jitter aceitável.
 
 ---
 
-## 2. Arquitetura do módulo (ajustada à realidade do scheduler)
+## 2. Arquitetura do gating (Plano 1A, em primitivas do BESS)
 
 ```text
         executeFAR:farForwardUAction
                   │
                   ▼
-        ┌─────────────────────── SliceTAS (módulo BESS novo) ───────────────────────┐
-        │ ProcessBatch():                                                            │
-        │   lê metadata 'qfi' (e/ou IP interno) → fila[fluxo]                         │
-        │   filas críticas ordenadas por deadline (EDF); best-effort em FIFO          │
+        ┌──────────────── sub-pipeline de gating (Python no up4.bess) ───────────────┐
+        │  sliceSplit :: WildcardMatch/Split por 'qfi'                                │
+        │     ├─ qfi=C1 → qC1 :: Queue ─┐                                             │
+        │     ├─ qfi=C2 → qC2 :: Queue ─┤  cada Queue tem um TC (add_tc) que controla  │
+        │     ├─ ...                    │  QUANDO drena (janela/rate por tempo)        │
+        │     └─ best-effort → qBE :: Queue ─┘                                         │
         │                                                                            │
-        │ RunTask()  (anexado ao worker via attach_task; agendado pelo TC do BESS):  │
-        │   now  = base_de_tempo()           # contador de bytes/pkt TX (EPHC-like)   │
-        │   flow = GCL.fluxo_da_janela(now)  # janela atual do hiperperíodo           │
-        │   se fila[flow] tem pkt elegível:  emite pkt crítico                        │
-        │   senão, janela livre:             emite best-effort se houver              │
-        │   senão (manter cadência):         emite DUMMY marcado  ← "anel"            │
+        │  TC scheduler (add_tc): reserva "vez de transmitir" p/ cada fila crítica    │
+        │  na sua janela; BE só na capacidade residual.                               │
         └───────────────────────────────────┬─────────────────────────────────────────┘
                                              ▼
               enp8s0np0Merge → SrcEther → Measure → QSplit → QueueOut → PMDPort → N6
                                              │
-                            (1º hop controlado: regra de match descarta DUMMY)
+                            (1º hop controlado descarta DUMMY por match, se houver anel)
 ```
 
-Por que o "anel" importa AQUI (confirmado pelo `show tc`):
+Onde a inspiração KeepON entra (e por que o anel importa):
 ```text
-- O egress é PMDPort drenado por poll loop round-robin, 1 worker/1 core, sem timing fino.
-- Se o RunTask só roda "quando sobra vez no round-robin", o gate abre/fecha com jitter.
-- Manter o egress saturado (dummy quando não há dado) faz o RunTask rodar de forma
-  contínua e regular → a base de tempo por bytes fica estável apesar do round-robin.
-- Alternativa a investigar (Etapa 3): ancorar o gate no add_tc(rate_limit) que o BESS
-  já usa, em vez de (ou junto com) o contador de bytes.
-```
-
-Mapeamento KeepON → SliceTAS:
-```text
-CP-PMD satura link            → RunTask emite dummy p/ manter cadência (combate o RR jitter)
-EPHC (relógio por contagem)   → contador de bytes/pkt TX no RunTask
-Scheduled insertion (slot)    → GCL abre janela do fluxo crítico Ci
-Ring partitioning             → filas por fluxo crítico + best-effort
-Dummy morre no 1º switch CRC  → dummy marcado morre no 1º hop por match (sem corromper CRC)
+- O egress é round-robin, 1c/1w, sem timing fino (CONFIRMADO em show tc).
+- Manter o egress saturado (dummy quando a janela não tem dado real) regulariza a cadência
+  do poll loop → estabiliza o "tempo" que o gating enxerga.
+- No Plano 1A, o "anel" pode ser aproximado por uma Queue de dummies com TC próprio, OU
+  deixado de fora se a Etapa 3 mostrar cadência estável o bastante. Decidir medindo.
+- Base de tempo: no 1A vem do próprio TC scheduler (rate/tempo); no 1B viria do contador
+  de bytes (EPHC). Etapa 3 decide se 1A é suficiente.
 ```
 
 ---
 
-## 3. Inserção incremental, módulo a módulo (cada etapa funcional e reversível)
+## 3. Inserção incremental (cada etapa funcional e reversível)
 
-### Etapa 0 — Baseline mensurável (sem código de scheduling)
+### Etapa T — Gerador periódico multi-fluxo + medição no receptor (PRÉ-REQUISITO)
 ```text
-- Já há Timestamp+Measure nas portas. Ler latência/jitter por fluxo na pipeline ATUAL.
-- Tráfego: vários fluxos periódicos + concorrente em contenção (Etapa T).
-- Esperado: sob burst, fluxos críticos sofrem jitter/atraso mesmo com policing. (motivação)
+- Reescrever o gerador TRex: de STLTXCont(pps)+reload-1s → VÁRIOS fluxos PERIÓDICOS
+  (pkt a cada Ti, com deadlines diferentes) + tráfego best-effort.
+- Colocar timestamp de TX NO PAYLOAD (sobrevive ao decap GTP-U).
+- MEDIR NO RECEPTOR (host TRex), por fluxo: identificar fluxo pelo IP interno (10.250.0.x),
+  ler timestamp do payload, e/ou usar HW timestamp (enp8s0np0 tem PHC 1).
+- NÃO usar PG ID (perde no decap). NÃO usar Measure interno como métrica por fluxo (agrega).
+- LIMITAR egress artificialmente (teto baixo) p/ o gargalo importar (não 25 Gbps).
 ```
 
-### Etapa 1 — Passthrough (esqueleto, sem lógica)
+### Etapa 0 — Baseline "SEM gating" (pipeline atual)
 ```text
-- SliceTAS repassa o batch (ProcessBatch → EmitPacket). Sem fila, sem task.
-- Inserir antes de enp8s0np0Merge. Verificar: carrega, throughput igual, 0 drops.
-- Falha aqui = build/inserção, não lógica. Isola o risco.
+- Rodar Etapa T contra a pipeline atual (só policing por taxa).
+- Medir jitter/PDV/deadline-miss POR FLUXO no receptor.
+- Esperado: sob burst, fluxos críticos furam deadline mesmo com policing. (motivação)
 ```
 
-### Etapa 2 — Classificação + filas (sem gate)
+### Etapa 1 — Split + Queues por fluxo, SEM gating temporal ainda
 ```text
-- Classifica por 'qfi' (e cross-check por IP interno). Contadores por fluxo.
-- Emite imediato (FIFO/prioridade por fila). Verificar contadores == ofertado por fluxo.
+- Inserir sliceSplit(qfi) + uma Queue por fluxo, todas drenando livremente (sem TC restritivo).
+- Verificar: throughput == baseline, 0 drops, contadores por Queue == ofertado por fluxo.
+- Valida a classificação por 'qfi' e a inserção, sem mudar timing.
 ```
 
-### Etapa 3 — Base de tempo (decisão de design)
+### Etapa 2 — TC scheduler básico (gating por taxa/peso)
 ```text
-- Adicionar contador de bytes/pkt → "now". Expor como métrica.
-- Medir drift("now" vs system clock) sob carga, COM e SEM saturação.
-- DECIDIR: contador de bytes basta, ou ancorar no add_tc(rate_limit) do BESS, ou precisa anel.
-- Define o MENOR DEADLINE honrável (deadlines < jitter da base não são confiáveis).
+- add_tc por fila: reservar capacidade p/ fluxos críticos, BE no residual.
+- Ainda NÃO é janela temporal pura; é reserva por rate/peso. Medir deadline-miss.
+- Já deve melhorar vs Etapa 0. Mostra "reserva > policing".
 ```
 
-### Etapa 4 — Gate temporal multi-fluxo (o TAS)
+### Etapa 3 — Gating temporal + decisão sobre base de tempo / anel
 ```text
-- GCL: hiperperíodo = MMC dos períodos; uma janela por fluxo crítico; EDF dentro da fila.
-- RunTask consulta gate por "now" e emite o fluxo da janela.
-- Medir deadline-miss/PDV POR FLUXO. Comparar com Etapa 0 e com FIFO/prioridade.
-- EXPERIMENTO-TÍTULO: prioridade vs gate temporal, com múltiplos deadlines.
+- Configurar o TC p/ aproximar janelas temporais (hiperperíodo = MMC dos períodos).
+- Medir drift/jitter da cadência do egress sob carga, COM e SEM dummies.
+- DECIDIR: TC scheduler basta? precisa anel (Queue de dummy)? ou estourou p/ Plano 1B (C++)?
+- Define o MENOR DEADLINE honrável.
 ```
 
-### Etapa 5 — Anel/saturação (provável necessário, dado o RR)
+### Etapa 4 — Comparação-título: COM vs SEM gating
 ```text
-- Emite dummy marcado quando nenhuma fila tem pkt elegível na janela.
-- Drop do dummy no 1º hop por match. Medir overhead de banda vs ganho de estabilidade.
-- Se Etapa 3 mostrou base estável sem dummy, é opcional — registrar honestamente.
+- deadline-miss/PDV por fluxo crítico, sob burst: pipeline atual vs pipeline com gating.
+- Com múltiplos deadlines distintos, mostrar que reserva-por-prioridade não honra todos
+  e o gating temporal honra. ESTE é o resultado central.
 ```
 
-### Etapa 6 — GCL reconfigurável online
+### Etapa 5 — (opcional) GCL real → migra p/ Plano 1B se necessário
 ```text
-- GCL como comando de módulo (bessctl) ou arg atualizável; admite/remove fluxos em runtime.
-- Opcional: amarrar à modificação PFCP (pfcpsim/pfcpctl).
-```
-
-### Etapa T — Tráfego periódico multi-fluxo (pré-requisito das Etapas 0+)
-```text
-- Migrar de STLTXCont(pps)+reload-1s para VÁRIOS fluxos PERIÓDICOS (pkt a cada Ti) + best-effort.
-- Timestamp de TX NO PAYLOAD (sobrevive ao decap). Fluxo por IP interno (10.250.0.x).
-- Medir no RX por payload-timestamp (Measure) ou HW timestamp (enp8s0np0 tem PHC). NÃO PG ID.
-- ATENÇÃO 25 GbE: dimensionar contenção perto de 25 Gbps ou limitar o egress no teste.
+- Se janelas arbitrárias 802.1Qbv forem necessárias e o TC não alcançar, aí sim módulo C++
+  (1B) com GCL + EPHC + dummy/anel sob controle total. Decisão baseada na Etapa 3/4.
 ```
 
 ---
 
-## 4. Deploy e ciclo de teste (Cenário A — compilar in-container)
+## 4. Deploy e ciclo de teste (Plano 1A — sem recompilar)
 
 ### 4.1 Snapshot (rollback garantido)
 ```bash
@@ -195,40 +207,26 @@ sudo docker exec bess cat /opt/bess/bessctl/conf/upf.jsonc > upf.jsonc.orig
 sudo docker commit bess bess:pre-slicetas
 ```
 
-### 4.2 Localizar source e compilar (depois de §1)
+### 4.2 Editar a pipeline (Python, em runtime)
+```text
+- Editar up4.bess: inserir sliceSplit + Queues + add_tc na seção de egress UL,
+  trocando a linha:
+    executeFAR:farForwardUAction -> ports[parser.core_ifname].rtr
+  por uma sub-pipeline (Split por qfi → Queues → .rtr), com add_tc por Queue.
+- Recarregar:
+    sudo docker exec bess bessctl run file /opt/bess/bessctl/conf/up4.bess
+```
+
+### 4.3 Validação por etapa
 ```bash
-# achar onde está o source do BESS (modules/, build.py, .proto)
-sudo docker exec bess sh -c 'find / -name "qos.cc" 2>/dev/null'
-# copiar o módulo novo para .../core/modules/ (+ .proto correspondente)
-# recompilar dentro do container:
-sudo docker exec bess sh -c 'cd <BESS_SRC> && ./build.py'   # caminho sai do find
-# reiniciar e recarregar:
-sudo docker restart bess
-sudo docker exec bess bessctl run file /opt/bess/bessctl/conf/up4.bess
+sudo docker exec bess bessctl show pipeline | head -40
+sudo docker exec bess bessctl show tc                 # confirmar TCs das Queues
+sudo docker exec bess bessctl show module sliceSplit
+sudo docker exec bess bessctl show port               # TX em enp8s0np0Fast
+# medição REAL é no host TRex (receptor), por fluxo, via payload-timestamp / HW timestamp.
 ```
 
-### 4.3 Inserir na pipeline (diff mínimo no up4.bess)
-```python
-# ANTES:
-# executeFAR:farForwardUAction -> ports[parser.core_ifname].rtr
-# (lembrando: .rtr encadeia Merge->SrcEther->Measure->QSplit->QueueOut->PMDPort)
-
-# DEPOIS (Etapa 1, passthrough):
-executeFAR:farForwardUAction \
-    -> sliceTAS::SliceTAS() \
-    -> ports[parser.core_ifname].rtr
-```
-
-### 4.4 Validação por etapa
-```bash
-sudo docker exec bess bessctl show pipeline | head -30
-sudo docker exec bess bessctl show module sliceTAS
-sudo docker exec bess bessctl show module sliceTAS | grep -i drop
-sudo docker exec bess bessctl show port          # TX em enp8s0np0Fast
-sudo docker exec bess bessctl show tc            # confirmar task do SliceTAS anexada
-```
-
-### 4.5 Rollback
+### 4.4 Rollback
 ```bash
 sudo docker cp up4.bess.orig bess:/opt/bess/bessctl/conf/up4.bess
 sudo docker exec bess bessctl run file /opt/bess/bessctl/conf/up4.bess
@@ -241,38 +239,41 @@ sudo docker stop bess && sudo docker run ... bess:pre-slicetas
 ## 5. Critérios de sucesso por etapa
 
 ```text
-0  baseline     → jitter/PDV/deadline-miss por fluxo na pipeline atual; críticos sofrem sob burst.
-1  passthrough  → throughput == baseline; drops == 0.
-2  classific.   → contadores por fluxo == ofertado por fluxo (via qfi).
-3  base tempo   → drift("now") medido; menor deadline honrável definido; decisão sobre anel.
-4  gate (TAS)   → deadline-miss de TODOS os críticos sob burst < Etapa 0 e < prioridade.  ← TÍTULO
-5  anel (opc.)  → base mais estável; custo de banda em dummy quantificado.
-6  GCL online   → schedule muda em runtime sem reload; latência de reconfiguração.
+T  gerador+medição → fluxos periódicos rodando; medição por fluxo no RECEPTOR funcionando.
+0  baseline SEM    → deadline-miss/PDV por fluxo na pipeline atual; críticos furam sob burst.
+1  split+queues    → throughput == baseline; 0 drops; contador por Queue == ofertado por fluxo.
+2  TC por taxa     → deadline-miss < Etapa 0. Mostra reserva > policing.
+3  gating temporal → jitter da cadência medido; menor deadline honrável; decisão anel/1B.
+4  COM vs SEM      → gating honra todos os deadlines sob burst; reserva-prioridade não.  ← TÍTULO
+5  GCL real (opc.) → só se necessário, via Plano 1B (C++/rebuild).
 ```
 
 Métrica-título:
 ```text
-deadline-miss / PDV por fluxo crítico, sob burst:  prioridade  vs  SliceTAS (gate temporal)
-Com múltiplos deadlines distintos, prioridade não honra todos; o gate (GCL) sim.
+deadline-miss / PDV por fluxo crítico, sob burst:  SEM gating  vs  COM gating temporal.
+Múltiplos deadlines distintos → prioridade/policing não honra todos; gating sim.
 Prova que timing ≠ taxa/prioridade no egress do UPF.
 ```
 
 ---
 
-## 6. Riscos técnicos (específicos, confirmados pelos dumps)
+## 6. Riscos técnicos (confirmados pelos dumps)
 
 ```text
-R1  Poll loop round-robin, 1 worker/1 core, egress PMDPort puxado → gate com jitter.
-    CONFIRMADO em show tc. Mitigar com anel (Etapa 5) e/ou add_tc(rate_limit). Medir em Etapa 3.
-R2  Source do BESS não está em /opt/bess/core/modules. Localizar antes de codar (§1).
-    Build in-container é viável (g++/make presentes) — Cenário A.
-R3  Dummy no N6 polui rede sem drop no 1º hop → 1º hop controlado dropa por match; sem CRC.
-R4  PG ID se perde no decap → medir por Measure (payload) + IP interno; nunca PG ID no RX.
-R5  Tráfego contínuo-por-taxa não tem deadline → Etapa T: fluxos periódicos.
-R6  25 GbE: gargalo só importa perto de 25 Gbps → dimensionar contenção ou limitar egress.
-R7  Conjunto de fluxos pode ser infeasível (GCL sem solução) → reportar fronteira, não é bug.
-R8  hwcksum=false: checksums em software. Se ligar timestamp/medição HW no RX, validar que
-    não conflita com o caminho de checksum atual.
+R0  Imagem só-binário: sem source C++ → módulo C++ exige rebuild por fora (1B). CONFIRMADO.
+    Mitigação: Plano 1A (primitivas do BESS, sem recompilar).
+R1  Poll loop round-robin, 1c/1w, egress PMDPort puxado → gating com jitter. CONFIRMADO (show tc).
+    Mitigação: anel (Queue de dummy) e/ou TC bem ajustado; medir em Etapa 3.
+R2  Measure interno agrega por pacote, NÃO por fluxo. CONFIRMADO pelo autor.
+    Mitigação: medir no RECEPTOR por IP interno + timestamp no payload / HW timestamp.
+R3  PG ID se perde no decap → nunca usar PG ID no RX; usar IP interno (10.250.0.x).
+R4  Tráfego contínuo-por-taxa sem deadline → Etapa T: fluxos periódicos.
+R5  25 GbE → AUTOR vai limitar egress artificialmente (teto baixo). p/ gargalo aparecer.
+R6  TC scheduler pode não dar janela 802.1Qbv arbitrária → fallback Plano 1B (C++).
+    Decidir na Etapa 3/4, não antes.
+R7  Conjunto de fluxos pode ser infeasível (sem schedule) → reportar fronteira, não é bug.
+R8  hwcksum=false (checksum em software) → ao ligar HW timestamp no RX, validar que não
+    conflita com o caminho de checksum/medição.
 ```
 
 ---
@@ -280,11 +281,15 @@ R8  hwcksum=false: checksums em software. Se ligar timestamp/medição HW no RX,
 ## 7. Próximo passo imediato
 
 ```text
-1. Rodar os finds de §1 → localizar source do BESS. Me enviar a saída.
-   → gero o esqueleto do SliceTAS (.cc/.h/.proto) nos caminhos certos + diff do up4.bess.
-2. Em paralelo (independe do módulo):
-   - Etapa T: reescrever o gerador TRex p/ vários fluxos periódicos + timestamp no payload.
-   - Etapa 0: ler Measure/HW-timestamp e produzir o baseline de jitter por fluxo.
+1. Confirmar o teto do Plano 1A — políticas de TC do binário:
+     sudo docker exec bess bessctl show tc
+     sudo docker exec bess sh -c 'bessd --help 2>&1 | head -40'
+   (e qualquer doc de add_tc disponível). Me enviar a saída.
+   → define se gating temporal por TC é suficiente ou se vamos p/ 1B.
+2. Em paralelo (independe do BESS):
+   - Etapa T: reescrever gerador TRex p/ fluxos periódicos + timestamp no payload.
+   - Medição no receptor por IP interno (10.250.0.x) + HW timestamp (enp8s0np0, PHC 1).
+   - Etapa 0: baseline de deadline-miss/PDV por fluxo, egress limitado artificialmente.
 ```
 
 ---
@@ -292,12 +297,14 @@ R8  hwcksum=false: checksums em software. Se ligar timestamp/medição HW no RX,
 ## 8. TL;DR
 
 ```text
-- Classes por requisito temporal; múltiplos fluxos críticos com deadlines diferentes.
-- Inserção: executeFAR:farForwardUAction -> [SliceTAS] -> .rtr   (CONFIRMADO)
-- Classificação por 'qfi' (escrito por appQERLookup) + IP interno.  (CONFIRMADO)
-- Build: Cenário A, compilar in-container (g++/make presentes).     (CONFIRMADO)
-- Limite do gate: poll loop round-robin 1c/1w → anel estabiliza a base de tempo. (CONFIRMADO)
-- Medição: Timestamp+Measure já na pipeline + HW timestamp no RX (PHC 1). (CONFIRMADO)
-- 25 GbE: ajustar contenção/limite de egress.                       (CONFIRMADO)
-- Pendente único: localizar source-tree do BESS no container (§1).
+- Imagem é SÓ-BINÁRIO → sem módulo C++ in-container. Plano A = TAS via primitivas do BESS
+  (Split por qfi + Queue por fluxo + add_tc scheduler), em Python, sem recompilar. (CONFIRMADO)
+- Fallback 1B (módulo C++) só com rebuild da imagem, se o TC não der gating suficiente.
+- Inserção: executeFAR:farForwardUAction -> [gating] -> .rtr. Classe por 'qfi'. (CONFIRMADO)
+- Medição POR FLUXO é no RECEPTOR (IP interno + timestamp no payload / HW timestamp).
+  Measure interno agrega, não serve por slice. (CONFIRMADO pelo autor)
+- Egress limitado artificialmente (não 25 Gbps). (DECISÃO DO AUTOR)
+- Limite do gate: round-robin 1c/1w → anel pode ser preciso p/ estabilizar a cadência.
+- Baseline: COM gating temporal vs SEM (pipeline atual, só policing).
+- Pendente único: listar políticas de TC do binário p/ fixar o teto do Plano 1A.
 ```
