@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+# Isolated SliceTAS test (no UPF). Validates that the plugin loads and forwards.
+#   Source -> SliceTAS (passthrough) -> Measure -> Sink
+# Run with:
+#   ./bessctl/bessctl run plugins/slice_tas/bessctl_conf/slice_tas
+
+import scapy.all as scapy
+
+# A minimal packet to feed the module.
+pkt = bytes(
+    scapy.Ether(src="10:70:fd:00:00:01", dst="10:70:fd:00:00:02")
+    / scapy.IP(src="10.250.0.1", dst="192.168.80.2")
+    / scapy.UDP(sport=10001, dport=5555)
+    / b"slicetas-test-payload"
+)
+
+src = Source()
+st = SliceTAS(
+    flows=[
+        {"qfi": 9, "period_ns": 1000000, "deadline_ns": 1000000,
+         "window_ns": 200000, "offset_ns": 0},
+    ],
+    hyperperiod_ns=1000000,
+    slot_ns=1000,
+    queue_size=1024,
+    dummy_mode="logical",
+    clock_mode="tsc",
+)
+rw = Rewrite(templates=[pkt])
+m = Measure()
+
+# Source generates -> rewrite to a real packet -> SliceTAS -> Measure -> Sink
+src -> rw -> st -> m -> Sink()
+
+# Pin the SliceTAS task to its own worker (dedicated-core model).
+bess.add_worker(wid=1, core=1)
+st.attach_task(wid=1)
+
+# Source needs a task too (worker 0).
+bess.add_worker(wid=0, core=0)
+src.attach_task(wid=0)

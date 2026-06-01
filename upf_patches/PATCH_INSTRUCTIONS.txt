@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+# UPF patch for SliceTAS — Phase 1 (passthrough insertion).
+#
+# This file documents the EXACT edits to apply to the UPF config so SliceTAS is
+# inserted into the uplink egress path on a dedicated worker. Two files change:
+#   1) conf/upf.jsonc   : workers 1 -> 2  (dedicate a core to the ring)
+#   2) conf/up4.bess    : insert sliceTAS after FAR forwarding (UL), attach to wid=1
+#
+# NOTHING in the BESS core changes. SliceTAS is an out-of-tree plugin.
+# The pfcpsim / pfcpctl flow is UNCHANGED: SliceTAS sits AFTER FAR, so PFCP
+# session create/modify (incl. your MBR-modify patch) behaves exactly as before.
+
+# =====================================================================
+# EDIT 1 — conf/upf.jsonc
+# =====================================================================
+# Change the workers count from 1 to 2 so up4.bess creates a second worker
+# (worker 1) on a second core for the SliceTAS ring.
+#
+#   BEFORE:   "workers": 1,
+#   AFTER:    "workers": 2,
+#
+# (You have spare cores. Worker 0 keeps the original UPF leaves; worker 1 runs
+#  only SliceTAS.)
+
+# =====================================================================
+# EDIT 2 — conf/up4.bess  (uplink egress, the measure_flow=false branch)
+# =====================================================================
+# Your upf.jsonc has "measure_flow": false, so the ACTIVE branch is the first.
+#
+#   BEFORE (around line 374-376):
+#       if not parser.measure_flow:
+#           executeFAR:farForwardUAction \
+#               -> ports[parser.core_ifname].rtr
+#
+#   AFTER:
+#       if not parser.measure_flow:
+#           executeFAR:farForwardUAction \
+#               -> sliceTAS::SliceTAS(flows=[{'qfi':9,'period_ns':1000000,'deadline_ns':1000000,'window_ns':1000000,'offset_ns':0}], hyperperiod_ns=1000000, slot_ns=1000, queue_size=1024, dummy_mode='logical', clock_mode='tsc') \
+#               -> ports[parser.core_ifname].rtr
+#           sliceTAS.attach_task(wid=1)
+#
+# Notes:
+#  - In Phase 1 the module is passthrough; the flows/gate args are stored but not
+#    enforced yet. A single placeholder flow (qfi=9, full window) is fine here.
+#  - attach_task(wid=1) puts the SliceTAS task ALONE on worker 1 (dedicated core).
+#  - If you ever set measure_flow=true, apply the same insertion in the else branch
+#    (after postULQosFlowMeasure, before .rtr).

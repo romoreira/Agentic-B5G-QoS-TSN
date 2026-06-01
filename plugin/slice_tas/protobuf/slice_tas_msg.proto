@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: Apache-2.0
+// SliceTAS: KeepON-inspired time-aware UPF egress shaper (BESS plugin)
+//
+// Phase 1 (this package): passthrough scaffolding. The fields below are parsed
+// and stored, but RunTask only forwards packets. Queues/gates/dummy are wired
+// for later phases without breaking the passthrough build.
+
+syntax = "proto3";
+
+package slicetas.pb;
+
+message SliceTASArg {
+  // One entry per critical QoS flow (mapped by QFI).
+  message Flow {
+    uint32 qfi         = 1;  // classification key (BESS metadata 'qfi', 1 byte)
+    uint64 period_ns   = 2;  // flow period
+    uint64 deadline_ns = 3;  // promised deadline
+    uint64 window_ns   = 4;  // reserved gate window width in the hyperperiod
+    uint64 offset_ns   = 5;  // window start offset in the hyperperiod
+  }
+
+  repeated Flow flows   = 1;
+  uint64 hyperperiod_ns = 2;  // = LCM(period_ns) of all flows
+  uint64 slot_ns        = 3;  // tick granularity (byte-service clock)
+  uint32 queue_size     = 4;  // slots per internal queue (power of 2 for llring)
+  bytes  dummy_template = 5;  // marked dummy packet (reserved EtherType / blackhole IP)
+  string dummy_mode     = 6;  // "logical" | "physical"   (Phase 1: ignored)
+  string clock_mode     = 7;  // "tsc" | "byte_service" | "hybrid" (Phase 1: ignored)
+}
+
+// Reconfigure the gate schedule online (later phases).
+message SliceTASCommandSetGCLArg {
+  repeated SliceTASArg.Flow flows = 1;
+  uint64 hyperperiod_ns = 2;
+}
+
+// Read counters (diagnostic).
+message SliceTASCommandGetStatsArg {}
