@@ -1,0 +1,11 @@
+prefix=/usr
+exec_prefix=${prefix}
+libdir=/usr/lib/x86_64-linux-gnu
+includedir=/usr/include
+
+Name: libmlx4
+Description: local compatibility stub for DPDK pkg-config on MLNX OFED systems
+Version: 1.0
+Requires: libibverbs
+Libs:
+Cflags:
