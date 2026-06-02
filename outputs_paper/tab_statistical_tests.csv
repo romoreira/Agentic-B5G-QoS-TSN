@@ -1,0 +1,4 @@
+metric,test,stat_F,p_value,eta2,stat_H,epsilon2,stat_A
+conformance_pct,one_way_ANOVA,337813.7632698288,3.960593862473503e-80,0.9999644787304444,,,
+conformance_pct,Kruskal_Wallis,,4.862305733326034e-05,,22.612974950745862,0.5448048597429406,
+conformance_pct,Welch_AlexanderGovern,,1.221972508103444e-75,,,,350.4000074253946

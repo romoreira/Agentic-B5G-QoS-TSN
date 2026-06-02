@@ -1,0 +1,7 @@
+comparison,metric,cliffs_delta,magnitude
+M_vs_B0,conformance_pct,1.0,large
+M_vs_B1,conformance_pct,1.0,large
+M_vs_B2,conformance_pct,1.0,large
+B0_vs_B1,conformance_pct,-0.02,negligible
+B0_vs_B2,conformance_pct,-0.24,small
+B1_vs_B2,conformance_pct,-0.25,small
