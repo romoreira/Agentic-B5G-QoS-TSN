@@ -1,0 +1,27 @@
+services:
+  bess:
+    image: moreirar/upf-bess:2.4.4-tas-slice-metrics-mlx5
+    container_name: bess
+    network_mode: host
+    privileged: true
+    restart: unless-stopped
+    cap_add: [IPC_LOCK, NET_ADMIN, SYS_ADMIN, SYS_NICE, SYS_RESOURCE]
+    volumes:
+      - ./upf.jsonc:/opt/bess/bessctl/conf/upf.jsonc:ro
+      - /sys:/sys
+      - /sys/devices/system/node:/sys/devices/system/node
+      - /lib/modules:/lib/modules:ro
+      - /dev/hugepages:/dev/hugepages
+      - /dev/infiniband:/dev/infiniband
+    command: -grpc-url=0.0.0.0:10514
+
+  pfcpiface:
+    image: moreirar/upf-pfcp:2.4.4-slice-metrics
+    container_name: pfcpiface
+    network_mode: host
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    depends_on: [bess]
+    volumes:
+      - ./upf.jsonc:/conf/upf.jsonc:ro
+    command: -config /conf/upf.jsonc
