@@ -507,6 +507,222 @@ func (b *bess) readGtpuPathMonitoringStats(
 	return &res
 }
 
+type sliceMetricKey struct {
+	slice     string
+	direction string
+	ueIP      string
+	qfi       string
+	fseid     string
+}
+
+type sliceMetricValue struct {
+	packets uint64
+	bytes   uint64
+	dropped uint64
+}
+
+func (b *bess) readApplicationQERStats(
+	ctx context.Context,
+	srcIface uint8,
+	qerID uint32,
+	fseid uint64,
+) (*pb.QosCommandReadStatsResponse, error) {
+	req := &pb.QosCommandReadStatsArg{
+		Fields: []*pb.FieldData{
+			intEnc(uint64(srcIface)),
+			intEnc(uint64(qerID)),
+			intEnc(fseid),
+		},
+		Clear: false,
+	}
+
+	arg, err := anypb.New(req)
+	if err != nil {
+		return nil, fmt.Errorf("marshal appQERLookup read_stats: %w", err)
+	}
+
+	resp, err := b.client.ModuleCommand(ctx, &pb.CommandRequest{
+		Name: AppQerLookup,
+		Cmd:  "read_stats",
+		Arg:  arg,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("appQERLookup read_stats: %w", err)
+	}
+
+	if resp.GetError() != nil {
+		return nil, fmt.Errorf(
+			"appQERLookup read_stats: %s",
+			resp.GetError().Errmsg,
+		)
+	}
+
+	if resp.Data == nil {
+		return nil, fmt.Errorf("appQERLookup read_stats returned no data")
+	}
+
+	stats := &pb.QosCommandReadStatsResponse{}
+	if err := resp.Data.UnmarshalTo(stats); err != nil {
+		return nil, fmt.Errorf("unmarshal appQERLookup read_stats: %w", err)
+	}
+
+	return stats, nil
+}
+
+func (b *bess) SliceStats(
+	pc *PfcpNodeCollector,
+	ch chan<- prometheus.Metric,
+) error {
+	values := make(map[sliceMetricKey]sliceMetricValue)
+	var firstErr error
+
+	pc.node.pConns.Range(func(_, value any) bool {
+		con, ok := value.(*PFCPConn)
+		if !ok || con == nil || con.store == nil {
+			return true
+		}
+
+		for _, session := range con.store.GetAllSessions() {
+			ueIP := UnknownString
+
+			// Keep the same UE-IP discovery convention already used by
+			// the session telemetry path.
+			for _, p := range session.pdrs {
+				if p.IsUplink() && p.ueAddress > 0 {
+					ueIP = int2ip(p.ueAddress).String()
+					break
+				}
+			}
+
+			// A QER may be referenced by more than one PDR. Read each
+			// appQERLookup rule only once per session/direction.
+			seenRules := make(map[string]struct{})
+
+			for _, p := range session.pdrs {
+				var direction string
+
+				switch {
+				case p.IsUplink():
+					direction = "uplink"
+				case p.IsDownlink():
+					direction = "downlink"
+				default:
+					continue
+				}
+
+				for _, qerID := range p.qerIDList {
+					var appQER *qer
+
+					for i := range session.qers {
+						q := &session.qers[i]
+						if q.qerID == qerID && q.qosLevel == ApplicationQos {
+							appQER = q
+							break
+						}
+					}
+
+					// This also skips the common session-level QER.
+					if appQER == nil {
+						continue
+					}
+
+					ruleKey := fmt.Sprintf(
+						"%d/%d/%d",
+						appQER.fseID,
+						p.srcIface,
+						appQER.qerID,
+					)
+
+					if _, exists := seenRules[ruleKey]; exists {
+						continue
+					}
+					seenRules[ruleKey] = struct{}{}
+
+					ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+					stats, err := b.readApplicationQERStats(
+						ctx,
+						p.srcIface,
+						appQER.qerID,
+						appQER.fseID,
+					)
+					cancel()
+
+					if err != nil {
+						logger.PfcpLog.Warnf(
+							"failed reading slice statistics: qfi=%d direction=%s qer=%d fseid=%d: %v",
+							appQER.qfi,
+							direction,
+							appQER.qerID,
+							appQER.fseID,
+							err,
+						)
+						if firstErr == nil {
+							firstErr = err
+						}
+						continue
+					}
+
+					qfi := strconv.FormatUint(uint64(appQER.qfi), 10)
+					fseid := strconv.FormatUint(appQER.fseID, 10)
+
+					key := sliceMetricKey{
+						slice:     fmt.Sprintf("slice%d", appQER.qfi),
+						direction: direction,
+						ueIP:      ueIP,
+						qfi:       qfi,
+						fseid:     fseid,
+					}
+
+					v := values[key]
+					v.packets += stats.Packets
+					v.bytes += stats.Bytes
+					v.dropped += stats.DroppedPackets
+					values[key] = v
+				}
+			}
+		}
+
+		return true
+	})
+
+	for key, value := range values {
+		ch <- prometheus.MustNewConstMetric(
+			pc.slicePackets,
+			prometheus.CounterValue,
+			float64(value.packets),
+			key.slice,
+			key.direction,
+			key.ueIP,
+			key.qfi,
+			key.fseid,
+		)
+
+		ch <- prometheus.MustNewConstMetric(
+			pc.sliceBytes,
+			prometheus.CounterValue,
+			float64(value.bytes),
+			key.slice,
+			key.direction,
+			key.ueIP,
+			key.qfi,
+			key.fseid,
+		)
+
+		ch <- prometheus.MustNewConstMetric(
+			pc.sliceDropped,
+			prometheus.CounterValue,
+			float64(value.dropped),
+			key.slice,
+			key.direction,
+			key.ueIP,
+			key.qfi,
+			key.fseid,
+		)
+	}
+
+	return firstErr
+}
+
 func (b *bess) SessionStats(pc *PfcpNodeCollector, ch chan<- prometheus.Metric) (err error) {
 	// Clearing table data with large tables is slow, let's wait for a little longer since this is
 	// non-blocking for the dataplane anyway.

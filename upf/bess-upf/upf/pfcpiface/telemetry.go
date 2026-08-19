@@ -127,6 +127,10 @@ type PfcpNodeCollector struct {
 	sessionRxPackets      *prometheus.Desc
 	sessionDroppedPackets *prometheus.Desc
 	sessionTxBytes        *prometheus.Desc
+
+	slicePackets *prometheus.Desc
+	sliceBytes   *prometheus.Desc
+	sliceDropped *prometheus.Desc
 }
 
 func NewPFCPNodeCollector(node *PFCPNode) *PfcpNodeCollector {
@@ -156,6 +160,18 @@ func NewPFCPNodeCollector(node *PFCPNode) *PfcpNodeCollector {
 			"Shows the total number of bytes for a given session in UPF",
 			[]string{"fseid", "pdr", "ue_ip"}, nil,
 		),
+		slicePackets: prometheus.NewDesc(prometheus.BuildFQName("upf", "slice", "packets_total"),
+			"Total packets processed for a UPF slice and direction",
+			[]string{"slice", "direction", "ue_ip", "qfi", "fseid"}, nil,
+		),
+		sliceBytes: prometheus.NewDesc(prometheus.BuildFQName("upf", "slice", "bytes_total"),
+			"Total bytes processed for a UPF slice and direction",
+			[]string{"slice", "direction", "ue_ip", "qfi", "fseid"}, nil,
+		),
+		sliceDropped: prometheus.NewDesc(prometheus.BuildFQName("upf", "slice", "dropped_packets_total"),
+			"Total packets dropped for a UPF slice and direction",
+			[]string{"slice", "direction", "ue_ip", "qfi", "fseid"}, nil,
+		),
 	}
 }
 
@@ -164,6 +180,14 @@ func (col PfcpNodeCollector) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (col PfcpNodeCollector) Collect(ch chan<- prometheus.Metric) {
+	// Slice counters are collected directly from appQERLookup and do not
+	// depend on FlowMeasure.
+	if b, ok := col.node.upf.datapath.(*bess); ok {
+		if err := b.SliceStats(&col, ch); err != nil {
+			logger.PfcpLog.Warnln("slice statistics collection:", err)
+		}
+	}
+
 	if col.node.upf.enableFlowMeasure {
 		err := col.node.upf.SessionStats(&col, ch)
 		if err != nil {

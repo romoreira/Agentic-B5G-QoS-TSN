@@ -128,7 +128,7 @@ UPF_REF="${UPF_REF:-561ce402454e715ceebf426c5e91074d0859606a}"
 
 # Imagens prontas publicadas no Docker Hub
 MLX5_BESS_IMAGE="${MLX5_BESS_IMAGE:-moreirar/upf-bess:2.4.4-tas-slice-metrics-mlx5}"
-PFCP_IMAGE="${PFCP_IMAGE:-moreirar/upf-pfcp:2.4.4-slice-metrics}"
+PFCP_IMAGE="${PFCP_IMAGE:-moreirar/upf-pfcp:2.4.4-tas-slice-metrics}"
 
 HUGEPAGES="${HUGEPAGES:-1024}"
 MTU="${MTU:-1500}"
