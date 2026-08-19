@@ -26,7 +26,7 @@ fi
 
 if [[ "$MODE" == "tas" ]]; then
   echo "[TAS] Installing validated three-class schedule..."
-  sudo docker exec bess python3 - <<'PY'
+  sudo docker exec -i bess python3 - <<'PY'
 import sys
 sys.path.insert(0, "/opt/bess")
 from pybess.bess import BESS
@@ -85,7 +85,7 @@ PY
 fi
 
 echo "[TAS] Setting mode=$MODE ($MODE_VALUE)..."
-sudo docker exec bess python3 - "$MODE_VALUE" <<'PY'
+sudo docker exec -i bess python3 - "$MODE_VALUE" <<'PY'
 import sys
 sys.path.insert(0, "/opt/bess")
 from pybess.bess import BESS
