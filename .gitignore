@@ -1,0 +1,8 @@
+
+# Local backups
+# Local experiment outputs
+# Python cache
+*.bak
+*.pyc
+__pycache__/
+results/
