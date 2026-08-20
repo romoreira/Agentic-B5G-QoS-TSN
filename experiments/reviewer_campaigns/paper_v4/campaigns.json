@@ -1,0 +1,224 @@
+{
+  "defaults": {
+    "k": 3,
+    "mode": "tas",
+    "hyperperiod_us": 1000,
+    "slot_us": 1,
+    "queue_size": 4096,
+    "packet_size": 512,
+    "max_hold_us": 5000,
+    "phase_offset_ns": 0,
+    "late_policy": 0,
+    "mbr_kbps_per_slice": 10000000,
+    "capacity_fraction": 0.5,
+    "aggregate_mbps": null,
+    "gate_weights": "equal",
+    "traffic_weights": "equal",
+    "traffic_model": "cbr",
+    "duration_s": 60,
+    "warmup_s": 5,
+    "settle_s": 2,
+    "cooldown_s": 3,
+    "latency_total_pps": 2991,
+    "poisson_sources": 64,
+    "on_ms": 20.0,
+    "off_ms": 20.0,
+    "random_seed": 851
+  },
+  "calibration": {
+    "k": 3,
+    "mode": "passthrough",
+    "packet_size": 512,
+    "duration_s": 8,
+    "warmup_s": 2,
+    "loss_threshold": 0.001,
+    "coarse_rates_mbps": [
+      100,
+      250,
+      500,
+      1000,
+      2000,
+      4000,
+      8000,
+      9000
+    ],
+    "binary_refinements": 4
+  },
+  "campaigns": {
+    "scheduler": {
+      "override": {
+        "capacity_fraction": 0.5
+      },
+      "vary": {
+        "mode": [
+          "passthrough",
+          "drain",
+          "strict",
+          "tas"
+        ]
+      }
+    },
+    "hyperperiod": {
+      "override": {
+        "capacity_fraction": 0.5
+      },
+      "vary": {
+        "hyperperiod_us": [
+          200,
+          500,
+          1000,
+          2000
+        ]
+      }
+    },
+    "packet_size": {
+      "override": {
+        "capacity_fraction": 0.5
+      },
+      "vary": {
+        "packet_size": [
+          128,
+          256,
+          512,
+          1024,
+          1500
+        ]
+      }
+    },
+    "queue_size": {
+      "override": {
+        "capacity_fraction": 0.9
+      },
+      "vary": {
+        "queue_size": [
+          64,
+          256,
+          1024,
+          4096
+        ]
+      }
+    },
+    "load": {
+      "vary": {
+        "capacity_fraction": [
+          0.1,
+          0.25,
+          0.5,
+          0.75,
+          0.9,
+          1.0,
+          1.1,
+          1.25
+        ]
+      }
+    },
+    "scalability": {
+      "override": {
+        "hyperperiod_us": 2016,
+        "capacity_fraction": 0.5,
+        "gate_weights": "equal",
+        "traffic_weights": "equal"
+      },
+      "vary": {
+        "k": [
+          1,
+          2,
+          4,
+          8,
+          16,
+          32,
+          63
+        ]
+      }
+    },
+    "gate_allocation": {
+      "override": {
+        "k": 3,
+        "capacity_fraction": 0.75
+      },
+      "treatments": [
+        {
+          "label": "equal_matched",
+          "gate_weights": [
+            33,
+            33,
+            34
+          ],
+          "traffic_weights": [
+            33,
+            33,
+            34
+          ]
+        },
+        {
+          "label": "503020_matched",
+          "gate_weights": [
+            50,
+            30,
+            20
+          ],
+          "traffic_weights": [
+            50,
+            30,
+            20
+          ]
+        },
+        {
+          "label": "503020_mismatched",
+          "gate_weights": [
+            33,
+            33,
+            34
+          ],
+          "traffic_weights": [
+            50,
+            30,
+            20
+          ]
+        },
+        {
+          "label": "702010_matched",
+          "gate_weights": [
+            70,
+            20,
+            10
+          ],
+          "traffic_weights": [
+            70,
+            20,
+            10
+          ]
+        },
+        {
+          "label": "702010_mismatched",
+          "gate_weights": [
+            33,
+            33,
+            34
+          ],
+          "traffic_weights": [
+            70,
+            20,
+            10
+          ]
+        }
+      ]
+    },
+    "traffic_model": {
+      "override": {
+        "k": 3,
+        "capacity_fraction": 0.5,
+        "packet_size": 512,
+        "queue_size": 4096,
+        "hyperperiod_us": 1000
+      },
+      "vary": {
+        "traffic_model": [
+          "cbr",
+          "poisson",
+          "onoff"
+        ]
+      }
+    }
+  }
+}
