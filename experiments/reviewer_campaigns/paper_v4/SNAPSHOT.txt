@@ -1,19 +1,10 @@
 TAS-UPF paper campaign V4
 Completed: 400/400
 Failed: 0
-Date: 2026-08-20T12:05:24+00:00
+Snapshot UTC: 2026-08-21T15:32:55+00:00
 Host: node-ue
 Git branch: tas-upf-rebuild
-Git HEAD before snapshot: e27180b89bb38ea23234322f6d6acac93a049e24
-
-SHA256:
-100e93b2c30624dbff9a36527b9e61d9db291bc0dc77ae5acbf765c43f6b1939  experiments/reviewer_campaigns/paper_v4/README.md
-8ef47a53ac8cd879e5d6297cb33ba63e1298e946c1786862382ffc138432e5d1  experiments/reviewer_campaigns/paper_v4/SNAPSHOT.txt
-13e22ad910a11224519e9db0e0ce8eca39119c07b490770dbf1fa74dbae73b48  experiments/reviewer_campaigns/paper_v4/campaign_runner.py
-8e19f860b538ca19887488dbe8d364f9a1e867f6127734bd279cebc523f63463  experiments/reviewer_campaigns/paper_v4/campaigns.json
-4936919d248afc2589dc2fd50169d82455655efab75f8183ce578b054f1dc18e  experiments/reviewer_campaigns/paper_v4/capacity_reference.json
-9454e904c15fcebb99e00809af34b3799f26cbfcf10ec80444042ede20f5d10b  experiments/reviewer_campaigns/paper_v4/monitor_campaign.sh
-693c9bf5ce69d14f43d2504071cbf160ef12aa896abe17201607c9afd7895af3  experiments/reviewer_campaigns/paper_v4/run_paper_campaign.sh
-9769fb31a4dd7d4e436c6fa642b1c1246df1730a439ab3461a9ab529e8d7a13a  experiments/reviewer_campaigns/paper_v4/start-slices-dynamic.sh
-db72a351691477d3a8ec6d9053bbf73db22e6f29fcf4bb481d36dea07662d0df  experiments/reviewer_campaigns/paper_v4/stop-slices-dynamic.sh
-d45a80afe8c8a7ad5f10bb4cbf2bccb18c19f087eaec9dcee8496f71174340b2  experiments/reviewer_campaigns/paper_v4/trex_workload.py
+Git HEAD before combined snapshot: df92e3ede2eca64ea084bfa788afd10efde76bf8
+Raw results root: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4
+Raw archive: /home/ubuntu/tas-upf-paper-v4-raw-400runs.tar.gz
+Raw archive SHA256: 5505ac9aa574aa99ec72953486d1bcdd28f725ed457af7837e2b9268f451fbe9

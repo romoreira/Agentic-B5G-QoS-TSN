@@ -1,0 +1,10 @@
+{
+  "r_eff_mbps": 1062.5,
+  "loss_threshold": 0.001,
+  "upper_lossy_mbps": 1125.0,
+  "packet_size": 512,
+  "mode": "passthrough",
+  "k": 3,
+  "mbr_kbps_per_slice": 10000000,
+  "source": "Frozen from completed TAS-UPF paper campaign V4; reused read-only"
+}

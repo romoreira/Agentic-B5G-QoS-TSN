@@ -1,0 +1,13 @@
+TAS-UPF deadline campaign V1
+Completed: 230/230
+Failed: 0
+Snapshot UTC: 2026-08-21T15:32:55+00:00
+Host: node-ue
+Git branch: tas-upf-rebuild
+Git HEAD before combined snapshot: df92e3ede2eca64ea084bfa788afd10efde76bf8
+Raw results root: /home/ubuntu/Agentic-B5G-QoS-TSN/results/tas_upf_deadline_campaign_v1
+Raw archive: /home/ubuntu/tas-upf-deadline-v1-raw-230runs.tar.gz
+Raw archive SHA256: 06a7edc7b2fc848225fe08f6aa5ac19f2f03b92988f48b8aa128f2e02489767e
+Deadline observations in preview: 2282297238
+Deadline misses in preview: 2233313
+Observed aggregate DMR in preview: 0.000978537310

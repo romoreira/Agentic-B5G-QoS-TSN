@@ -1,0 +1,19 @@
+
+[2026-08-20 15:14:52] TAS-UPF DEADLINE / HARD-RT CAMPAIGN V1
+
+[2026-08-20 15:14:52] ISOLATED results root: /home/ubuntu/Agentic-B5G-QoS-TSN/results/tas_upf_deadline_campaign_v1
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[OK] capacity reference: R_eff=1062.5 Mbps
+e2e_reference      2 treatments x 10 = 20 runs
+deadline_hyperperiod 4 treatments x 10 = 40 runs
+deadline_load      8 treatments x 10 = 80 runs
+deadline_traffic   3 treatments x 10 = 30 runs
+deadline_scalability 6 treatments x 10 = 60 runs
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[OK] capacity reference: R_eff=1062.5 Mbps
+[2026-08-20 15:14:57] RUN 1 smoke-K-3: recriando PFCP K=3
+[2026-08-20 15:14:57] RUN 1: FAILED RuntimeError('command failed: /home/ubuntu/tas_upf_deadline_campaign/start-slices-dynamic.sh 3\n\n[2026-08-20 15:14:57] Iniciando pfcpsim para K=3\n\n[2026-08-20 15:14:57] Estabelecendo associação PFCP\n2026-08-20T15:14:57.563Z\tFATAL\tcommands/services.go:83\terror while associating: rpc error: code = Aborted desc = Message: Invalid response received. \n\t- Error 0: association failed\t{"component": "LIB", "category": "Pfcpsim"}\n')
+SMOKE K=3: FAIL
+Results: /home/ubuntu/Agentic-B5G-QoS-TSN/results/tas_upf_deadline_campaign_v1/smoke_k3_20260820_151457

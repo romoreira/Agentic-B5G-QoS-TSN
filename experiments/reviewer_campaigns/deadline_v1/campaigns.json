@@ -1,0 +1,112 @@
+{
+  "defaults": {
+    "k": 3,
+    "mode": "tas",
+    "hyperperiod_us": 1000,
+    "slot_us": 1,
+    "queue_size": 4096,
+    "packet_size": 512,
+    "deadline_policy": "closed_interval",
+    "deadline_guard_us": 0,
+    "late_policy": 1,
+    "phase_offset_ns": 0,
+    "mbr_kbps_per_slice": 10000000,
+    "capacity_fraction": 0.5,
+    "aggregate_mbps": null,
+    "gate_weights": "equal",
+    "traffic_weights": "equal",
+    "traffic_model": "cbr",
+    "duration_s": 60,
+    "warmup_s": 5,
+    "settle_s": 2,
+    "cooldown_s": 3,
+    "latency_total_pps": 2991,
+    "poisson_sources": 64,
+    "on_ms": 20.0,
+    "off_ms": 20.0,
+    "random_seed": 1201
+  },
+  "campaigns": {
+    "e2e_reference": {
+      "override": {
+        "k": 3,
+        "hyperperiod_us": 1000,
+        "capacity_fraction": 0.5,
+        "traffic_model": "cbr"
+      },
+      "vary": {
+        "mode": [
+          "passthrough",
+          "tas"
+        ]
+      }
+    },
+    "deadline_hyperperiod": {
+      "override": {
+        "k": 3,
+        "capacity_fraction": 0.5,
+        "traffic_model": "cbr"
+      },
+      "vary": {
+        "hyperperiod_us": [
+          200,
+          500,
+          1000,
+          2000
+        ]
+      }
+    },
+    "deadline_load": {
+      "override": {
+        "k": 3,
+        "hyperperiod_us": 1000,
+        "traffic_model": "cbr"
+      },
+      "vary": {
+        "capacity_fraction": [
+          0.25,
+          0.5,
+          0.75,
+          0.9,
+          1.0,
+          1.05,
+          1.1,
+          1.25
+        ]
+      }
+    },
+    "deadline_traffic": {
+      "override": {
+        "k": 3,
+        "hyperperiod_us": 1000,
+        "capacity_fraction": 0.9
+      },
+      "vary": {
+        "traffic_model": [
+          "cbr",
+          "poisson",
+          "onoff"
+        ]
+      }
+    },
+    "deadline_scalability": {
+      "override": {
+        "hyperperiod_us": 2016,
+        "capacity_fraction": 0.5,
+        "traffic_model": "cbr",
+        "gate_weights": "equal",
+        "traffic_weights": "equal"
+      },
+      "vary": {
+        "k": [
+          2,
+          4,
+          8,
+          16,
+          32,
+          63
+        ]
+      }
+    }
+  }
+}

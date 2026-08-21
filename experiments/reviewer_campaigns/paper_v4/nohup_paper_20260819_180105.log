@@ -1,0 +1,1079 @@
+
+[2026-08-19 18:01:05] TAS-UPF PAPER CAMPAIGN V4
+
+[2026-08-19 18:01:05] Master log: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/paper_master_20260819_180105.log
+
+[2026-08-19 18:01:05] Preflight
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[INFO] capacity reference not created yet
+
+[2026-08-19 18:01:08] Infrastructure smoke K=16
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[INFO] capacity reference not created yet
+[2026-08-19 18:01:10] RUN 1 smoke-K-16: recriando PFCP K=16
+[2026-08-19 18:01:42] RUN 1: DONE
+SMOKE K=16: PASS
+Results: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/smoke_k16_20260819_180110
+
+[2026-08-19 18:01:42] Infrastructure smoke K=32
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[INFO] capacity reference not created yet
+[2026-08-19 18:01:44] RUN 1 smoke-K-32: recriando PFCP K=32
+[2026-08-19 18:02:20] RUN 1: DONE
+SMOKE K=32: PASS
+Results: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/smoke_k32_20260819_180144
+
+[2026-08-19 18:02:20] Infrastructure smoke K=63
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[INFO] capacity reference not created yet
+[2026-08-19 18:02:22] RUN 1 smoke-K-63: recriando PFCP K=63
+[2026-08-19 18:03:02] RUN 1: DONE
+SMOKE K=63: PASS
+Results: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/smoke_k63_20260819_180222
+
+[2026-08-19 18:03:02] Capacity calibration
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[INFO] capacity reference not created yet
+[2026-08-19 18:03:05] CALIBRATION rate=100.0 Mbps
+[2026-08-19 18:03:05] RUN 1 capacity-100p0Mbps: recriando PFCP K=3
+[2026-08-19 18:03:41] RUN 1: DONE
+[2026-08-19 18:03:41] CALIBRATION 100.0 Mbps -> GOOD loss=0.000000
+[2026-08-19 18:03:41] CALIBRATION rate=250.0 Mbps
+[2026-08-19 18:03:41] RUN 2 capacity-250p0Mbps: recriando PFCP K=3
+[2026-08-19 18:04:12] RUN 2: DONE
+[2026-08-19 18:04:12] CALIBRATION 250.0 Mbps -> GOOD loss=0.000000
+[2026-08-19 18:04:12] CALIBRATION rate=500.0 Mbps
+[2026-08-19 18:04:12] RUN 3 capacity-500p0Mbps: recriando PFCP K=3
+[2026-08-19 18:04:43] RUN 3: DONE
+[2026-08-19 18:04:43] CALIBRATION 500.0 Mbps -> GOOD loss=0.000000
+[2026-08-19 18:04:43] CALIBRATION rate=1000.0 Mbps
+[2026-08-19 18:04:43] RUN 4 capacity-1000p0Mbps: recriando PFCP K=3
+[2026-08-19 18:05:14] RUN 4: DONE
+[2026-08-19 18:05:14] CALIBRATION 1000.0 Mbps -> GOOD loss=0.000000
+[2026-08-19 18:05:14] CALIBRATION rate=2000.0 Mbps
+[2026-08-19 18:05:14] RUN 5 capacity-2000p0Mbps: recriando PFCP K=3
+[2026-08-19 18:05:45] RUN 5: DONE
+[2026-08-19 18:05:45] CALIBRATION 2000.0 Mbps -> LOSSY loss=0.451465
+[2026-08-19 18:05:45] CALIBRATION rate=1500.0 Mbps
+[2026-08-19 18:05:45] RUN 6 capacity-1500p0Mbps: recriando PFCP K=3
+[2026-08-19 18:06:16] RUN 6: DONE
+[2026-08-19 18:06:16] CALIBRATION 1500.0 Mbps -> LOSSY loss=0.268481
+[2026-08-19 18:06:16] CALIBRATION rate=1250.0 Mbps
+[2026-08-19 18:06:16] RUN 7 capacity-1250p0Mbps: recriando PFCP K=3
+[2026-08-19 18:06:46] RUN 7: DONE
+[2026-08-19 18:06:46] CALIBRATION 1250.0 Mbps -> LOSSY loss=0.122533
+[2026-08-19 18:06:46] CALIBRATION rate=1125.0 Mbps
+[2026-08-19 18:06:46] RUN 8 capacity-1125p0Mbps: recriando PFCP K=3
+[2026-08-19 18:07:17] RUN 8: DONE
+[2026-08-19 18:07:17] CALIBRATION 1125.0 Mbps -> LOSSY loss=0.024850
+[2026-08-19 18:07:17] CALIBRATION rate=1062.5 Mbps
+[2026-08-19 18:07:17] RUN 9 capacity-1062p5Mbps: recriando PFCP K=3
+[2026-08-19 18:07:48] RUN 9: DONE
+[2026-08-19 18:07:48] CALIBRATION 1062.5 Mbps -> GOOD loss=0.000000
+
+R_eff = 1062.5 Mbps
+Reference saved: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/capacity_reference.json
+
+[2026-08-19 18:07:48] Capacity reference
+{
+  "calibration_directory": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/capacity_calibration_20260819_180305",
+  "created_at": "2026-08-19T18:07:48.245784+00:00",
+  "k": 3,
+  "loss_threshold": 0.001,
+  "mbr_kbps_per_slice": 10000000,
+  "mode": "passthrough",
+  "observations": [
+    {
+      "all_latency_visible": true,
+      "good": true,
+      "loss_ratio": 0.0,
+      "rate_mbps": 100.0,
+      "runner_failed": false,
+      "rx_packets": 195316,
+      "tx_packets": 195315,
+      "upf_drops": 0
+    },
+    {
+      "all_latency_visible": true,
+      "good": true,
+      "loss_ratio": 0.0,
+      "rate_mbps": 250.0,
+      "runner_failed": false,
+      "rx_packets": 488287,
+      "tx_packets": 488286,
+      "upf_drops": 0
+    },
+    {
+      "all_latency_visible": true,
+      "good": true,
+      "loss_ratio": 0.0,
+      "rate_mbps": 500.0,
+      "runner_failed": false,
+      "rx_packets": 976567,
+      "tx_packets": 976566,
+      "upf_drops": 0
+    },
+    {
+      "all_latency_visible": true,
+      "good": true,
+      "loss_ratio": 0.0,
+      "rate_mbps": 1000.0,
+      "runner_failed": false,
+      "rx_packets": 1953129,
+      "tx_packets": 1953129,
+      "upf_drops": 0
+    },
+    {
+      "all_latency_visible": true,
+      "good": false,
+      "loss_ratio": 0.45146515012460786,
+      "rate_mbps": 2000.0,
+      "runner_failed": false,
+      "rx_packets": 2142717,
+      "tx_packets": 3906255,
+      "upf_drops": 0
+    },
+    {
+      "all_latency_visible": true,
+      "good": false,
+      "loss_ratio": 0.26848078228018507,
+      "rate_mbps": 1500.0,
+      "runner_failed": false,
+      "rx_packets": 2143126,
+      "tx_packets": 2929692,
+      "upf_drops": 0
+    },
+    {
+      "all_latency_visible": true,
+      "good": false,
+      "loss_ratio": 0.12253318980983136,
+      "rate_mbps": 1250.0,
+      "runner_failed": false,
+      "rx_packets": 2142258,
+      "tx_packets": 2441412,
+      "upf_drops": 0
+    },
+    {
+      "all_latency_visible": true,
+      "good": false,
+      "loss_ratio": 0.02485039382979508,
+      "rate_mbps": 1125.0,
+      "runner_failed": false,
+      "rx_packets": 2142666,
+      "tx_packets": 2197269,
+      "upf_drops": 0
+    },
+    {
+      "all_latency_visible": true,
+      "good": true,
+      "loss_ratio": 0.0,
+      "rate_mbps": 1062.5,
+      "runner_failed": false,
+      "rx_packets": 2075199,
+      "tx_packets": 2075199,
+      "upf_drops": 0
+    }
+  ],
+  "packet_size": 512,
+  "r_eff_mbps": 1062.5,
+  "upper_lossy_mbps": 1125.0
+}
+
+[2026-08-19 18:07:48] Starting final campaign: scheduler
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[OK] capacity reference: R_eff=1062.5 Mbps
+Campaign directory: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/scheduler_20260819_180750
+[2026-08-19 18:07:50] RUN 1 mode-tas: recriando PFCP K=3
+[2026-08-19 18:09:16] RUN 1: DONE
+[2026-08-19 18:09:19] RUN 2 mode-strict: recriando PFCP K=3
+[2026-08-19 18:10:45] RUN 2: DONE
+[2026-08-19 18:10:48] RUN 3 mode-drain: recriando PFCP K=3
+[2026-08-19 18:12:14] RUN 3: DONE
+[2026-08-19 18:12:17] RUN 4 mode-passthrough: recriando PFCP K=3
+[2026-08-19 18:13:42] RUN 4: DONE
+[2026-08-19 18:13:45] RUN 5 mode-passthrough: recriando PFCP K=3
+[2026-08-19 18:15:11] RUN 5: DONE
+[2026-08-19 18:15:14] RUN 6 mode-strict: recriando PFCP K=3
+[2026-08-19 18:16:40] RUN 6: DONE
+[2026-08-19 18:16:43] RUN 7 mode-drain: recriando PFCP K=3
+[2026-08-19 18:18:09] RUN 7: DONE
+[2026-08-19 18:18:12] RUN 8 mode-tas: recriando PFCP K=3
+[2026-08-19 18:19:38] RUN 8: DONE
+[2026-08-19 18:19:41] RUN 9 mode-passthrough: recriando PFCP K=3
+[2026-08-19 18:21:07] RUN 9: DONE
+[2026-08-19 18:21:10] RUN 10 mode-tas: recriando PFCP K=3
+[2026-08-19 18:22:36] RUN 10: DONE
+[2026-08-19 18:22:39] RUN 11 mode-drain: recriando PFCP K=3
+[2026-08-19 18:24:05] RUN 11: DONE
+[2026-08-19 18:24:08] RUN 12 mode-strict: recriando PFCP K=3
+[2026-08-19 18:25:34] RUN 12: DONE
+[2026-08-19 18:25:37] RUN 13 mode-strict: recriando PFCP K=3
+[2026-08-19 18:27:03] RUN 13: DONE
+[2026-08-19 18:27:06] RUN 14 mode-passthrough: recriando PFCP K=3
+[2026-08-19 18:28:32] RUN 14: DONE
+[2026-08-19 18:28:35] RUN 15 mode-tas: recriando PFCP K=3
+[2026-08-19 18:30:02] RUN 15: DONE
+[2026-08-19 18:30:05] RUN 16 mode-drain: recriando PFCP K=3
+[2026-08-19 18:31:31] RUN 16: DONE
+[2026-08-19 18:31:34] RUN 17 mode-tas: recriando PFCP K=3
+[2026-08-19 18:32:59] RUN 17: DONE
+[2026-08-19 18:33:02] RUN 18 mode-strict: recriando PFCP K=3
+[2026-08-19 18:34:28] RUN 18: DONE
+[2026-08-19 18:34:31] RUN 19 mode-passthrough: recriando PFCP K=3
+[2026-08-19 18:35:58] RUN 19: DONE
+[2026-08-19 18:36:01] RUN 20 mode-drain: recriando PFCP K=3
+[2026-08-19 18:37:27] RUN 20: DONE
+[2026-08-19 18:37:30] RUN 21 mode-passthrough: recriando PFCP K=3
+[2026-08-19 18:38:56] RUN 21: DONE
+[2026-08-19 18:38:59] RUN 22 mode-drain: recriando PFCP K=3
+[2026-08-19 18:40:25] RUN 22: DONE
+[2026-08-19 18:40:28] RUN 23 mode-strict: recriando PFCP K=3
+[2026-08-19 18:41:54] RUN 23: DONE
+[2026-08-19 18:41:57] RUN 24 mode-tas: recriando PFCP K=3
+[2026-08-19 18:43:23] RUN 24: DONE
+[2026-08-19 18:43:26] RUN 25 mode-strict: recriando PFCP K=3
+[2026-08-19 18:44:52] RUN 25: DONE
+[2026-08-19 18:44:55] RUN 26 mode-tas: recriando PFCP K=3
+[2026-08-19 18:46:22] RUN 26: DONE
+[2026-08-19 18:46:25] RUN 27 mode-drain: recriando PFCP K=3
+[2026-08-19 18:47:51] RUN 27: DONE
+[2026-08-19 18:47:54] RUN 28 mode-passthrough: recriando PFCP K=3
+[2026-08-19 18:49:20] RUN 28: DONE
+[2026-08-19 18:49:23] RUN 29 mode-tas: recriando PFCP K=3
+[2026-08-19 18:50:50] RUN 29: DONE
+[2026-08-19 18:50:53] RUN 30 mode-strict: recriando PFCP K=3
+[2026-08-19 18:52:20] RUN 30: DONE
+[2026-08-19 18:52:23] RUN 31 mode-passthrough: recriando PFCP K=3
+[2026-08-19 18:53:49] RUN 31: DONE
+[2026-08-19 18:53:52] RUN 32 mode-drain: recriando PFCP K=3
+[2026-08-19 18:55:18] RUN 32: DONE
+[2026-08-19 18:55:21] RUN 33 mode-tas: recriando PFCP K=3
+[2026-08-19 18:56:48] RUN 33: DONE
+[2026-08-19 18:56:51] RUN 34 mode-strict: recriando PFCP K=3
+[2026-08-19 18:58:17] RUN 34: DONE
+[2026-08-19 18:58:20] RUN 35 mode-passthrough: recriando PFCP K=3
+[2026-08-19 18:59:46] RUN 35: DONE
+[2026-08-19 18:59:49] RUN 36 mode-drain: recriando PFCP K=3
+[2026-08-19 19:01:15] RUN 36: DONE
+[2026-08-19 19:01:18] RUN 37 mode-strict: recriando PFCP K=3
+[2026-08-19 19:02:44] RUN 37: DONE
+[2026-08-19 19:02:47] RUN 38 mode-passthrough: recriando PFCP K=3
+[2026-08-19 19:04:13] RUN 38: DONE
+[2026-08-19 19:04:16] RUN 39 mode-drain: recriando PFCP K=3
+[2026-08-19 19:05:43] RUN 39: DONE
+[2026-08-19 19:05:46] RUN 40 mode-tas: recriando PFCP K=3
+[2026-08-19 19:07:12] RUN 40: DONE
+
+[2026-08-19 19:07:16] Validating final campaign: scheduler
+[CHECK] scheduler: status=finished completed=40/40 failed=0
+
+[2026-08-19 19:07:16] Campaign OK: scheduler
+
+[2026-08-19 19:07:16] Starting final campaign: hyperperiod
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[OK] capacity reference: R_eff=1062.5 Mbps
+Campaign directory: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/hyperperiod_20260819_190718
+[2026-08-19 19:07:18] RUN 1 T-2000us: recriando PFCP K=3
+[2026-08-19 19:08:44] RUN 1: DONE
+[2026-08-19 19:08:47] RUN 2 T-1000us: recriando PFCP K=3
+[2026-08-19 19:10:12] RUN 2: DONE
+[2026-08-19 19:10:15] RUN 3 T-500us: recriando PFCP K=3
+[2026-08-19 19:11:41] RUN 3: DONE
+[2026-08-19 19:11:44] RUN 4 T-200us: recriando PFCP K=3
+[2026-08-19 19:13:10] RUN 4: DONE
+[2026-08-19 19:13:13] RUN 5 T-200us: recriando PFCP K=3
+[2026-08-19 19:14:39] RUN 5: DONE
+[2026-08-19 19:14:42] RUN 6 T-1000us: recriando PFCP K=3
+[2026-08-19 19:16:08] RUN 6: DONE
+[2026-08-19 19:16:11] RUN 7 T-500us: recriando PFCP K=3
+[2026-08-19 19:17:37] RUN 7: DONE
+[2026-08-19 19:17:40] RUN 8 T-2000us: recriando PFCP K=3
+[2026-08-19 19:19:06] RUN 8: DONE
+[2026-08-19 19:19:09] RUN 9 T-200us: recriando PFCP K=3
+[2026-08-19 19:20:35] RUN 9: DONE
+[2026-08-19 19:20:38] RUN 10 T-2000us: recriando PFCP K=3
+[2026-08-19 19:22:04] RUN 10: DONE
+[2026-08-19 19:22:07] RUN 11 T-500us: recriando PFCP K=3
+[2026-08-19 19:23:33] RUN 11: DONE
+[2026-08-19 19:23:36] RUN 12 T-1000us: recriando PFCP K=3
+[2026-08-19 19:25:02] RUN 12: DONE
+[2026-08-19 19:25:05] RUN 13 T-1000us: recriando PFCP K=3
+[2026-08-19 19:26:31] RUN 13: DONE
+[2026-08-19 19:26:34] RUN 14 T-200us: recriando PFCP K=3
+[2026-08-19 19:28:00] RUN 14: DONE
+[2026-08-19 19:28:03] RUN 15 T-2000us: recriando PFCP K=3
+[2026-08-19 19:29:29] RUN 15: DONE
+[2026-08-19 19:29:32] RUN 16 T-500us: recriando PFCP K=3
+[2026-08-19 19:30:58] RUN 16: DONE
+[2026-08-19 19:31:01] RUN 17 T-2000us: recriando PFCP K=3
+[2026-08-19 19:32:27] RUN 17: DONE
+[2026-08-19 19:32:30] RUN 18 T-1000us: recriando PFCP K=3
+[2026-08-19 19:33:56] RUN 18: DONE
+[2026-08-19 19:33:59] RUN 19 T-200us: recriando PFCP K=3
+[2026-08-19 19:35:25] RUN 19: DONE
+[2026-08-19 19:35:28] RUN 20 T-500us: recriando PFCP K=3
+[2026-08-19 19:36:54] RUN 20: DONE
+[2026-08-19 19:36:57] RUN 21 T-200us: recriando PFCP K=3
+[2026-08-19 19:38:23] RUN 21: DONE
+[2026-08-19 19:38:26] RUN 22 T-500us: recriando PFCP K=3
+[2026-08-19 19:39:52] RUN 22: DONE
+[2026-08-19 19:39:55] RUN 23 T-1000us: recriando PFCP K=3
+[2026-08-19 19:41:21] RUN 23: DONE
+[2026-08-19 19:41:24] RUN 24 T-2000us: recriando PFCP K=3
+[2026-08-19 19:42:50] RUN 24: DONE
+[2026-08-19 19:42:53] RUN 25 T-1000us: recriando PFCP K=3
+[2026-08-19 19:44:18] RUN 25: DONE
+[2026-08-19 19:44:21] RUN 26 T-2000us: recriando PFCP K=3
+[2026-08-19 19:45:47] RUN 26: DONE
+[2026-08-19 19:45:50] RUN 27 T-500us: recriando PFCP K=3
+[2026-08-19 19:47:16] RUN 27: DONE
+[2026-08-19 19:47:19] RUN 28 T-200us: recriando PFCP K=3
+[2026-08-19 19:48:44] RUN 28: DONE
+[2026-08-19 19:48:47] RUN 29 T-2000us: recriando PFCP K=3
+[2026-08-19 19:50:13] RUN 29: DONE
+[2026-08-19 19:50:16] RUN 30 T-1000us: recriando PFCP K=3
+[2026-08-19 19:51:42] RUN 30: DONE
+[2026-08-19 19:51:45] RUN 31 T-200us: recriando PFCP K=3
+[2026-08-19 19:53:11] RUN 31: DONE
+[2026-08-19 19:53:14] RUN 32 T-500us: recriando PFCP K=3
+[2026-08-19 19:54:41] RUN 32: DONE
+[2026-08-19 19:54:44] RUN 33 T-2000us: recriando PFCP K=3
+[2026-08-19 19:56:10] RUN 33: DONE
+[2026-08-19 19:56:13] RUN 34 T-1000us: recriando PFCP K=3
+[2026-08-19 19:57:39] RUN 34: DONE
+[2026-08-19 19:57:42] RUN 35 T-200us: recriando PFCP K=3
+[2026-08-19 19:59:09] RUN 35: DONE
+[2026-08-19 19:59:12] RUN 36 T-500us: recriando PFCP K=3
+[2026-08-19 20:00:38] RUN 36: DONE
+[2026-08-19 20:00:41] RUN 37 T-1000us: recriando PFCP K=3
+[2026-08-19 20:02:07] RUN 37: DONE
+[2026-08-19 20:02:11] RUN 38 T-200us: recriando PFCP K=3
+[2026-08-19 20:03:37] RUN 38: DONE
+[2026-08-19 20:03:40] RUN 39 T-500us: recriando PFCP K=3
+[2026-08-19 20:05:06] RUN 39: DONE
+[2026-08-19 20:05:09] RUN 40 T-2000us: recriando PFCP K=3
+[2026-08-19 20:06:36] RUN 40: DONE
+
+[2026-08-19 20:06:40] Validating final campaign: hyperperiod
+[CHECK] hyperperiod: status=finished completed=40/40 failed=0
+
+[2026-08-19 20:06:40] Campaign OK: hyperperiod
+
+[2026-08-19 20:06:40] Starting final campaign: packet_size
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[OK] capacity reference: R_eff=1062.5 Mbps
+Campaign directory: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/packet_size_20260819_200642
+[2026-08-19 20:06:42] RUN 1 pkt-1024B: recriando PFCP K=3
+[2026-08-19 20:08:08] RUN 1: DONE
+[2026-08-19 20:08:11] RUN 2 pkt-512B: recriando PFCP K=3
+[2026-08-19 20:09:37] RUN 2: DONE
+[2026-08-19 20:09:40] RUN 3 pkt-256B: recriando PFCP K=3
+[2026-08-19 20:11:07] RUN 3: DONE
+[2026-08-19 20:11:10] RUN 4 pkt-128B: recriando PFCP K=3
+[2026-08-19 20:12:36] RUN 4: DONE
+[2026-08-19 20:12:39] RUN 5 pkt-1500B: recriando PFCP K=3
+[2026-08-19 20:14:05] RUN 5: DONE
+[2026-08-19 20:14:08] RUN 6 pkt-128B: recriando PFCP K=3
+[2026-08-19 20:15:34] RUN 6: DONE
+[2026-08-19 20:15:37] RUN 7 pkt-1500B: recriando PFCP K=3
+[2026-08-19 20:17:04] RUN 7: DONE
+[2026-08-19 20:17:07] RUN 8 pkt-256B: recriando PFCP K=3
+[2026-08-19 20:18:33] RUN 8: DONE
+[2026-08-19 20:18:36] RUN 9 pkt-512B: recriando PFCP K=3
+[2026-08-19 20:20:02] RUN 9: DONE
+[2026-08-19 20:20:05] RUN 10 pkt-1024B: recriando PFCP K=3
+[2026-08-19 20:21:32] RUN 10: DONE
+[2026-08-19 20:21:35] RUN 11 pkt-128B: recriando PFCP K=3
+[2026-08-19 20:23:01] RUN 11: DONE
+[2026-08-19 20:23:04] RUN 12 pkt-256B: recriando PFCP K=3
+[2026-08-19 20:24:31] RUN 12: DONE
+[2026-08-19 20:24:34] RUN 13 pkt-1024B: recriando PFCP K=3
+[2026-08-19 20:26:00] RUN 13: DONE
+[2026-08-19 20:26:03] RUN 14 pkt-1500B: recriando PFCP K=3
+[2026-08-19 20:27:29] RUN 14: DONE
+[2026-08-19 20:27:32] RUN 15 pkt-512B: recriando PFCP K=3
+[2026-08-19 20:28:58] RUN 15: DONE
+[2026-08-19 20:29:01] RUN 16 pkt-1500B: recriando PFCP K=3
+[2026-08-19 20:30:27] RUN 16: DONE
+[2026-08-19 20:30:30] RUN 17 pkt-1024B: recriando PFCP K=3
+[2026-08-19 20:31:56] RUN 17: DONE
+[2026-08-19 20:31:59] RUN 18 pkt-128B: recriando PFCP K=3
+[2026-08-19 20:33:25] RUN 18: DONE
+[2026-08-19 20:33:28] RUN 19 pkt-512B: recriando PFCP K=3
+[2026-08-19 20:34:54] RUN 19: DONE
+[2026-08-19 20:34:57] RUN 20 pkt-256B: recriando PFCP K=3
+[2026-08-19 20:36:23] RUN 20: DONE
+[2026-08-19 20:36:26] RUN 21 pkt-1024B: recriando PFCP K=3
+[2026-08-19 20:37:53] RUN 21: DONE
+[2026-08-19 20:37:56] RUN 22 pkt-128B: recriando PFCP K=3
+[2026-08-19 20:39:22] RUN 22: DONE
+[2026-08-19 20:39:25] RUN 23 pkt-512B: recriando PFCP K=3
+[2026-08-19 20:40:51] RUN 23: DONE
+[2026-08-19 20:40:54] RUN 24 pkt-1500B: recriando PFCP K=3
+[2026-08-19 20:42:20] RUN 24: DONE
+[2026-08-19 20:42:23] RUN 25 pkt-256B: recriando PFCP K=3
+[2026-08-19 20:43:49] RUN 25: DONE
+[2026-08-19 20:43:52] RUN 26 pkt-256B: recriando PFCP K=3
+[2026-08-19 20:45:18] RUN 26: DONE
+[2026-08-19 20:45:21] RUN 27 pkt-128B: recriando PFCP K=3
+[2026-08-19 20:46:47] RUN 27: DONE
+[2026-08-19 20:46:50] RUN 28 pkt-512B: recriando PFCP K=3
+[2026-08-19 20:48:16] RUN 28: DONE
+[2026-08-19 20:48:19] RUN 29 pkt-1500B: recriando PFCP K=3
+[2026-08-19 20:49:45] RUN 29: DONE
+[2026-08-19 20:49:48] RUN 30 pkt-1024B: recriando PFCP K=3
+[2026-08-19 20:51:14] RUN 30: DONE
+[2026-08-19 20:51:17] RUN 31 pkt-512B: recriando PFCP K=3
+[2026-08-19 20:52:43] RUN 31: DONE
+[2026-08-19 20:52:46] RUN 32 pkt-1024B: recriando PFCP K=3
+[2026-08-19 20:54:12] RUN 32: DONE
+[2026-08-19 20:54:15] RUN 33 pkt-256B: recriando PFCP K=3
+[2026-08-19 20:55:41] RUN 33: DONE
+[2026-08-19 20:55:44] RUN 34 pkt-128B: recriando PFCP K=3
+[2026-08-19 20:57:10] RUN 34: DONE
+[2026-08-19 20:57:13] RUN 35 pkt-1500B: recriando PFCP K=3
+[2026-08-19 20:58:39] RUN 35: DONE
+[2026-08-19 20:58:42] RUN 36 pkt-1024B: recriando PFCP K=3
+[2026-08-19 21:00:08] RUN 36: DONE
+[2026-08-19 21:00:11] RUN 37 pkt-512B: recriando PFCP K=3
+[2026-08-19 21:01:37] RUN 37: DONE
+[2026-08-19 21:01:40] RUN 38 pkt-128B: recriando PFCP K=3
+[2026-08-19 21:03:06] RUN 38: DONE
+[2026-08-19 21:03:09] RUN 39 pkt-256B: recriando PFCP K=3
+[2026-08-19 21:04:35] RUN 39: DONE
+[2026-08-19 21:04:38] RUN 40 pkt-1500B: recriando PFCP K=3
+[2026-08-19 21:06:04] RUN 40: DONE
+[2026-08-19 21:06:07] RUN 41 pkt-1024B: recriando PFCP K=3
+[2026-08-19 21:07:34] RUN 41: DONE
+[2026-08-19 21:07:37] RUN 42 pkt-128B: recriando PFCP K=3
+[2026-08-19 21:09:03] RUN 42: DONE
+[2026-08-19 21:09:06] RUN 43 pkt-512B: recriando PFCP K=3
+[2026-08-19 21:10:32] RUN 43: DONE
+[2026-08-19 21:10:35] RUN 44 pkt-1500B: recriando PFCP K=3
+[2026-08-19 21:12:01] RUN 44: DONE
+[2026-08-19 21:12:04] RUN 45 pkt-256B: recriando PFCP K=3
+[2026-08-19 21:13:30] RUN 45: DONE
+[2026-08-19 21:13:33] RUN 46 pkt-256B: recriando PFCP K=3
+[2026-08-19 21:14:59] RUN 46: DONE
+[2026-08-19 21:15:02] RUN 47 pkt-128B: recriando PFCP K=3
+[2026-08-19 21:16:27] RUN 47: DONE
+[2026-08-19 21:16:30] RUN 48 pkt-512B: recriando PFCP K=3
+[2026-08-19 21:17:56] RUN 48: DONE
+[2026-08-19 21:17:59] RUN 49 pkt-1500B: recriando PFCP K=3
+[2026-08-19 21:19:25] RUN 49: DONE
+[2026-08-19 21:19:28] RUN 50 pkt-1024B: recriando PFCP K=3
+[2026-08-19 21:20:54] RUN 50: DONE
+
+[2026-08-19 21:20:58] Validating final campaign: packet_size
+[CHECK] packet_size: status=finished completed=50/50 failed=0
+
+[2026-08-19 21:20:58] Campaign OK: packet_size
+
+[2026-08-19 21:20:58] Starting final campaign: queue_size
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[OK] capacity reference: R_eff=1062.5 Mbps
+Campaign directory: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/queue_size_20260819_212100
+[2026-08-19 21:21:00] RUN 1 queue-4096: recriando PFCP K=3
+[2026-08-19 21:22:26] RUN 1: DONE
+[2026-08-19 21:22:29] RUN 2 queue-1024: recriando PFCP K=3
+[2026-08-19 21:23:55] RUN 2: DONE
+[2026-08-19 21:23:58] RUN 3 queue-256: recriando PFCP K=3
+[2026-08-19 21:25:24] RUN 3: DONE
+[2026-08-19 21:25:27] RUN 4 queue-64: recriando PFCP K=3
+[2026-08-19 21:26:53] RUN 4: DONE
+[2026-08-19 21:26:56] RUN 5 queue-64: recriando PFCP K=3
+[2026-08-19 21:28:22] RUN 5: DONE
+[2026-08-19 21:28:25] RUN 6 queue-1024: recriando PFCP K=3
+[2026-08-19 21:29:51] RUN 6: DONE
+[2026-08-19 21:29:54] RUN 7 queue-256: recriando PFCP K=3
+[2026-08-19 21:31:19] RUN 7: DONE
+[2026-08-19 21:31:22] RUN 8 queue-4096: recriando PFCP K=3
+[2026-08-19 21:32:48] RUN 8: DONE
+[2026-08-19 21:32:51] RUN 9 queue-64: recriando PFCP K=3
+[2026-08-19 21:34:17] RUN 9: DONE
+[2026-08-19 21:34:20] RUN 10 queue-4096: recriando PFCP K=3
+[2026-08-19 21:35:46] RUN 10: DONE
+[2026-08-19 21:35:49] RUN 11 queue-256: recriando PFCP K=3
+[2026-08-19 21:37:15] RUN 11: DONE
+[2026-08-19 21:37:18] RUN 12 queue-1024: recriando PFCP K=3
+[2026-08-19 21:38:44] RUN 12: DONE
+[2026-08-19 21:38:47] RUN 13 queue-1024: recriando PFCP K=3
+[2026-08-19 21:40:13] RUN 13: DONE
+[2026-08-19 21:40:16] RUN 14 queue-64: recriando PFCP K=3
+[2026-08-19 21:41:42] RUN 14: DONE
+[2026-08-19 21:41:45] RUN 15 queue-4096: recriando PFCP K=3
+[2026-08-19 21:43:11] RUN 15: DONE
+[2026-08-19 21:43:14] RUN 16 queue-256: recriando PFCP K=3
+[2026-08-19 21:44:40] RUN 16: DONE
+[2026-08-19 21:44:43] RUN 17 queue-4096: recriando PFCP K=3
+[2026-08-19 21:46:09] RUN 17: DONE
+[2026-08-19 21:46:12] RUN 18 queue-1024: recriando PFCP K=3
+[2026-08-19 21:47:38] RUN 18: DONE
+[2026-08-19 21:47:41] RUN 19 queue-64: recriando PFCP K=3
+[2026-08-19 21:49:07] RUN 19: DONE
+[2026-08-19 21:49:10] RUN 20 queue-256: recriando PFCP K=3
+[2026-08-19 21:50:36] RUN 20: DONE
+[2026-08-19 21:50:39] RUN 21 queue-64: recriando PFCP K=3
+[2026-08-19 21:52:05] RUN 21: DONE
+[2026-08-19 21:52:08] RUN 22 queue-256: recriando PFCP K=3
+[2026-08-19 21:53:34] RUN 22: DONE
+[2026-08-19 21:53:37] RUN 23 queue-1024: recriando PFCP K=3
+[2026-08-19 21:55:03] RUN 23: DONE
+[2026-08-19 21:55:06] RUN 24 queue-4096: recriando PFCP K=3
+[2026-08-19 21:56:32] RUN 24: DONE
+[2026-08-19 21:56:35] RUN 25 queue-1024: recriando PFCP K=3
+[2026-08-19 21:58:01] RUN 25: DONE
+[2026-08-19 21:58:04] RUN 26 queue-4096: recriando PFCP K=3
+[2026-08-19 21:59:29] RUN 26: DONE
+[2026-08-19 21:59:32] RUN 27 queue-256: recriando PFCP K=3
+[2026-08-19 22:00:58] RUN 27: DONE
+[2026-08-19 22:01:01] RUN 28 queue-64: recriando PFCP K=3
+[2026-08-19 22:02:27] RUN 28: DONE
+[2026-08-19 22:02:30] RUN 29 queue-4096: recriando PFCP K=3
+[2026-08-19 22:03:56] RUN 29: DONE
+[2026-08-19 22:03:59] RUN 30 queue-1024: recriando PFCP K=3
+[2026-08-19 22:05:25] RUN 30: DONE
+[2026-08-19 22:05:28] RUN 31 queue-64: recriando PFCP K=3
+[2026-08-19 22:06:55] RUN 31: DONE
+[2026-08-19 22:06:58] RUN 32 queue-256: recriando PFCP K=3
+[2026-08-19 22:08:24] RUN 32: DONE
+[2026-08-19 22:08:27] RUN 33 queue-4096: recriando PFCP K=3
+[2026-08-19 22:09:53] RUN 33: DONE
+[2026-08-19 22:09:56] RUN 34 queue-1024: recriando PFCP K=3
+[2026-08-19 22:11:22] RUN 34: DONE
+[2026-08-19 22:11:25] RUN 35 queue-64: recriando PFCP K=3
+[2026-08-19 22:12:51] RUN 35: DONE
+[2026-08-19 22:12:54] RUN 36 queue-256: recriando PFCP K=3
+[2026-08-19 22:14:20] RUN 36: DONE
+[2026-08-19 22:14:23] RUN 37 queue-1024: recriando PFCP K=3
+[2026-08-19 22:15:49] RUN 37: DONE
+[2026-08-19 22:15:52] RUN 38 queue-64: recriando PFCP K=3
+[2026-08-19 22:17:17] RUN 38: DONE
+[2026-08-19 22:17:20] RUN 39 queue-256: recriando PFCP K=3
+[2026-08-19 22:18:46] RUN 39: DONE
+[2026-08-19 22:18:49] RUN 40 queue-4096: recriando PFCP K=3
+[2026-08-19 22:20:15] RUN 40: DONE
+
+[2026-08-19 22:20:19] Validating final campaign: queue_size
+[CHECK] queue_size: status=finished completed=40/40 failed=0
+
+[2026-08-19 22:20:19] Campaign OK: queue_size
+
+[2026-08-19 22:20:19] Starting final campaign: load
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[OK] capacity reference: R_eff=1062.5 Mbps
+Campaign directory: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/load_20260819_222021
+[2026-08-19 22:20:21] RUN 1 rho-0p25: recriando PFCP K=3
+[2026-08-19 22:21:47] RUN 1: DONE
+[2026-08-19 22:21:50] RUN 2 rho-1p25: recriando PFCP K=3
+[2026-08-19 22:23:16] RUN 2: DONE
+[2026-08-19 22:23:19] RUN 3 rho-0p90: recriando PFCP K=3
+[2026-08-19 22:24:44] RUN 3: DONE
+[2026-08-19 22:24:47] RUN 4 rho-0p50: recriando PFCP K=3
+[2026-08-19 22:26:13] RUN 4: DONE
+[2026-08-19 22:26:16] RUN 5 rho-1p00: recriando PFCP K=3
+[2026-08-19 22:27:42] RUN 5: DONE
+[2026-08-19 22:27:45] RUN 6 rho-1p10: recriando PFCP K=3
+[2026-08-19 22:29:11] RUN 6: DONE
+[2026-08-19 22:29:14] RUN 7 rho-0p75: recriando PFCP K=3
+[2026-08-19 22:30:40] RUN 7: DONE
+[2026-08-19 22:30:43] RUN 8 rho-0p10: recriando PFCP K=3
+[2026-08-19 22:32:09] RUN 8: DONE
+[2026-08-19 22:32:12] RUN 9 rho-0p25: recriando PFCP K=3
+[2026-08-19 22:33:38] RUN 9: DONE
+[2026-08-19 22:33:41] RUN 10 rho-0p75: recriando PFCP K=3
+[2026-08-19 22:35:07] RUN 10: DONE
+[2026-08-19 22:35:10] RUN 11 rho-0p10: recriando PFCP K=3
+[2026-08-19 22:36:36] RUN 11: DONE
+[2026-08-19 22:36:39] RUN 12 rho-0p90: recriando PFCP K=3
+[2026-08-19 22:38:05] RUN 12: DONE
+[2026-08-19 22:38:08] RUN 13 rho-1p00: recriando PFCP K=3
+[2026-08-19 22:39:34] RUN 13: DONE
+[2026-08-19 22:39:37] RUN 14 rho-1p25: recriando PFCP K=3
+[2026-08-19 22:41:03] RUN 14: DONE
+[2026-08-19 22:41:06] RUN 15 rho-0p50: recriando PFCP K=3
+[2026-08-19 22:42:32] RUN 15: DONE
+[2026-08-19 22:42:35] RUN 16 rho-1p10: recriando PFCP K=3
+[2026-08-19 22:44:01] RUN 16: DONE
+[2026-08-19 22:44:04] RUN 17 rho-0p25: recriando PFCP K=3
+[2026-08-19 22:45:30] RUN 17: DONE
+[2026-08-19 22:45:33] RUN 18 rho-0p10: recriando PFCP K=3
+[2026-08-19 22:46:59] RUN 18: DONE
+[2026-08-19 22:47:02] RUN 19 rho-1p10: recriando PFCP K=3
+[2026-08-19 22:48:28] RUN 19: DONE
+[2026-08-19 22:48:31] RUN 20 rho-0p75: recriando PFCP K=3
+[2026-08-19 22:49:57] RUN 20: DONE
+[2026-08-19 22:50:00] RUN 21 rho-0p90: recriando PFCP K=3
+[2026-08-19 22:51:26] RUN 21: DONE
+[2026-08-19 22:51:29] RUN 22 rho-1p25: recriando PFCP K=3
+[2026-08-19 22:52:55] RUN 22: DONE
+[2026-08-19 22:52:58] RUN 23 rho-0p50: recriando PFCP K=3
+[2026-08-19 22:54:24] RUN 23: DONE
+[2026-08-19 22:54:27] RUN 24 rho-1p00: recriando PFCP K=3
+[2026-08-19 22:55:53] RUN 24: DONE
+[2026-08-19 22:55:56] RUN 25 rho-1p00: recriando PFCP K=3
+[2026-08-19 22:57:22] RUN 25: DONE
+[2026-08-19 22:57:25] RUN 26 rho-0p90: recriando PFCP K=3
+[2026-08-19 22:58:51] RUN 26: DONE
+[2026-08-19 22:58:54] RUN 27 rho-1p25: recriando PFCP K=3
+[2026-08-19 23:00:20] RUN 27: DONE
+[2026-08-19 23:00:23] RUN 28 rho-0p10: recriando PFCP K=3
+[2026-08-19 23:01:49] RUN 28: DONE
+[2026-08-19 23:01:52] RUN 29 rho-0p25: recriando PFCP K=3
+[2026-08-19 23:03:18] RUN 29: DONE
+[2026-08-19 23:03:21] RUN 30 rho-0p50: recriando PFCP K=3
+[2026-08-19 23:04:47] RUN 30: DONE
+[2026-08-19 23:04:50] RUN 31 rho-1p10: recriando PFCP K=3
+[2026-08-19 23:06:16] RUN 31: DONE
+[2026-08-19 23:06:19] RUN 32 rho-0p75: recriando PFCP K=3
+[2026-08-19 23:07:45] RUN 32: DONE
+[2026-08-19 23:07:48] RUN 33 rho-1p00: recriando PFCP K=3
+[2026-08-19 23:09:14] RUN 33: DONE
+[2026-08-19 23:09:17] RUN 34 rho-1p25: recriando PFCP K=3
+[2026-08-19 23:10:43] RUN 34: DONE
+[2026-08-19 23:10:46] RUN 35 rho-0p50: recriando PFCP K=3
+[2026-08-19 23:12:12] RUN 35: DONE
+[2026-08-19 23:12:15] RUN 36 rho-0p10: recriando PFCP K=3
+[2026-08-19 23:13:40] RUN 36: DONE
+[2026-08-19 23:13:43] RUN 37 rho-0p90: recriando PFCP K=3
+[2026-08-19 23:15:10] RUN 37: DONE
+[2026-08-19 23:15:13] RUN 38 rho-0p25: recriando PFCP K=3
+[2026-08-19 23:16:39] RUN 38: DONE
+[2026-08-19 23:16:42] RUN 39 rho-1p10: recriando PFCP K=3
+[2026-08-19 23:18:08] RUN 39: DONE
+[2026-08-19 23:18:11] RUN 40 rho-0p75: recriando PFCP K=3
+[2026-08-19 23:19:37] RUN 40: DONE
+[2026-08-19 23:19:40] RUN 41 rho-0p10: recriando PFCP K=3
+[2026-08-19 23:21:06] RUN 41: DONE
+[2026-08-19 23:21:09] RUN 42 rho-0p50: recriando PFCP K=3
+[2026-08-19 23:22:35] RUN 42: DONE
+[2026-08-19 23:22:38] RUN 43 rho-0p90: recriando PFCP K=3
+[2026-08-19 23:24:04] RUN 43: DONE
+[2026-08-19 23:24:07] RUN 44 rho-0p25: recriando PFCP K=3
+[2026-08-19 23:25:33] RUN 44: DONE
+[2026-08-19 23:25:36] RUN 45 rho-0p75: recriando PFCP K=3
+[2026-08-19 23:27:02] RUN 45: DONE
+[2026-08-19 23:27:05] RUN 46 rho-1p10: recriando PFCP K=3
+[2026-08-19 23:28:31] RUN 46: DONE
+[2026-08-19 23:28:34] RUN 47 rho-1p00: recriando PFCP K=3
+[2026-08-19 23:30:00] RUN 47: DONE
+[2026-08-19 23:30:03] RUN 48 rho-1p25: recriando PFCP K=3
+[2026-08-19 23:31:29] RUN 48: DONE
+[2026-08-19 23:31:32] RUN 49 rho-0p10: recriando PFCP K=3
+[2026-08-19 23:32:58] RUN 49: DONE
+[2026-08-19 23:33:01] RUN 50 rho-1p10: recriando PFCP K=3
+[2026-08-19 23:34:27] RUN 50: DONE
+[2026-08-19 23:34:30] RUN 51 rho-0p90: recriando PFCP K=3
+[2026-08-19 23:35:56] RUN 51: DONE
+[2026-08-19 23:35:59] RUN 52 rho-1p00: recriando PFCP K=3
+[2026-08-19 23:37:25] RUN 52: DONE
+[2026-08-19 23:37:28] RUN 53 rho-0p75: recriando PFCP K=3
+[2026-08-19 23:38:54] RUN 53: DONE
+[2026-08-19 23:38:57] RUN 54 rho-1p25: recriando PFCP K=3
+[2026-08-19 23:40:24] RUN 54: DONE
+[2026-08-19 23:40:27] RUN 55 rho-0p50: recriando PFCP K=3
+[2026-08-19 23:41:53] RUN 55: DONE
+[2026-08-19 23:41:56] RUN 56 rho-0p25: recriando PFCP K=3
+[2026-08-19 23:43:22] RUN 56: DONE
+[2026-08-19 23:43:25] RUN 57 rho-0p50: recriando PFCP K=3
+[2026-08-19 23:44:51] RUN 57: DONE
+[2026-08-19 23:44:54] RUN 58 rho-1p25: recriando PFCP K=3
+[2026-08-19 23:46:20] RUN 58: DONE
+[2026-08-19 23:46:23] RUN 59 rho-0p25: recriando PFCP K=3
+[2026-08-19 23:47:49] RUN 59: DONE
+[2026-08-19 23:47:52] RUN 60 rho-1p00: recriando PFCP K=3
+[2026-08-19 23:49:18] RUN 60: DONE
+[2026-08-19 23:49:21] RUN 61 rho-0p90: recriando PFCP K=3
+[2026-08-19 23:50:47] RUN 61: DONE
+[2026-08-19 23:50:50] RUN 62 rho-1p10: recriando PFCP K=3
+[2026-08-19 23:52:15] RUN 62: DONE
+[2026-08-19 23:52:18] RUN 63 rho-0p10: recriando PFCP K=3
+[2026-08-19 23:53:44] RUN 63: DONE
+[2026-08-19 23:53:47] RUN 64 rho-0p75: recriando PFCP K=3
+[2026-08-19 23:55:13] RUN 64: DONE
+[2026-08-19 23:55:16] RUN 65 rho-0p75: recriando PFCP K=3
+[2026-08-19 23:56:42] RUN 65: DONE
+[2026-08-19 23:56:45] RUN 66 rho-1p10: recriando PFCP K=3
+[2026-08-19 23:58:11] RUN 66: DONE
+[2026-08-19 23:58:14] RUN 67 rho-1p25: recriando PFCP K=3
+[2026-08-19 23:59:40] RUN 67: DONE
+[2026-08-19 23:59:43] RUN 68 rho-0p90: recriando PFCP K=3
+[2026-08-20 00:01:09] RUN 68: DONE
+[2026-08-20 00:01:12] RUN 69 rho-0p10: recriando PFCP K=3
+[2026-08-20 00:02:38] RUN 69: DONE
+[2026-08-20 00:02:41] RUN 70 rho-1p00: recriando PFCP K=3
+[2026-08-20 00:04:07] RUN 70: DONE
+[2026-08-20 00:04:10] RUN 71 rho-0p25: recriando PFCP K=3
+[2026-08-20 00:05:36] RUN 71: DONE
+[2026-08-20 00:05:39] RUN 72 rho-0p50: recriando PFCP K=3
+[2026-08-20 00:07:05] RUN 72: DONE
+[2026-08-20 00:07:08] RUN 73 rho-0p25: recriando PFCP K=3
+[2026-08-20 00:08:33] RUN 73: DONE
+[2026-08-20 00:08:36] RUN 74 rho-0p50: recriando PFCP K=3
+[2026-08-20 00:10:02] RUN 74: DONE
+[2026-08-20 00:10:05] RUN 75 rho-1p10: recriando PFCP K=3
+[2026-08-20 00:11:31] RUN 75: DONE
+[2026-08-20 00:11:34] RUN 76 rho-0p90: recriando PFCP K=3
+[2026-08-20 00:13:00] RUN 76: DONE
+[2026-08-20 00:13:03] RUN 77 rho-0p10: recriando PFCP K=3
+[2026-08-20 00:14:29] RUN 77: DONE
+[2026-08-20 00:14:32] RUN 78 rho-1p00: recriando PFCP K=3
+[2026-08-20 00:15:58] RUN 78: DONE
+[2026-08-20 00:16:01] RUN 79 rho-0p75: recriando PFCP K=3
+[2026-08-20 00:17:26] RUN 79: DONE
+[2026-08-20 00:17:29] RUN 80 rho-1p25: recriando PFCP K=3
+[2026-08-20 00:18:55] RUN 80: DONE
+
+[2026-08-20 00:18:59] Validating final campaign: load
+[CHECK] load: status=finished completed=80/80 failed=0
+
+[2026-08-20 00:18:59] Campaign OK: load
+
+[2026-08-20 00:18:59] Starting final campaign: scalability
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[OK] capacity reference: R_eff=1062.5 Mbps
+Campaign directory: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/scalability_20260820_001901
+[2026-08-20 00:19:01] RUN 1 K-32: recriando PFCP K=32
+[2026-08-20 00:20:29] RUN 1: DONE
+[2026-08-20 00:20:32] RUN 2 K-4: recriando PFCP K=4
+[2026-08-20 00:22:00] RUN 2: DONE
+[2026-08-20 00:22:03] RUN 3 K-2: recriando PFCP K=2
+[2026-08-20 00:23:29] RUN 3: DONE
+[2026-08-20 00:23:32] RUN 4 K-8: recriando PFCP K=8
+[2026-08-20 00:24:58] RUN 4: DONE
+[2026-08-20 00:25:01] RUN 5 K-1: recriando PFCP K=1
+[2026-08-20 00:26:27] RUN 5: DONE
+[2026-08-20 00:26:30] RUN 6 K-16: recriando PFCP K=16
+[2026-08-20 00:27:57] RUN 6: DONE
+[2026-08-20 00:28:00] RUN 7 K-63: recriando PFCP K=63
+[2026-08-20 00:29:33] RUN 7: DONE
+[2026-08-20 00:29:36] RUN 8 K-63: recriando PFCP K=63
+[2026-08-20 00:31:14] RUN 8: DONE
+[2026-08-20 00:31:17] RUN 9 K-1: recriando PFCP K=1
+[2026-08-20 00:32:47] RUN 9: DONE
+[2026-08-20 00:32:50] RUN 10 K-2: recriando PFCP K=2
+[2026-08-20 00:34:16] RUN 10: DONE
+[2026-08-20 00:34:19] RUN 11 K-16: recriando PFCP K=16
+[2026-08-20 00:35:46] RUN 11: DONE
+[2026-08-20 00:35:49] RUN 12 K-32: recriando PFCP K=32
+[2026-08-20 00:37:19] RUN 12: DONE
+[2026-08-20 00:37:22] RUN 13 K-4: recriando PFCP K=4
+[2026-08-20 00:38:50] RUN 13: DONE
+[2026-08-20 00:38:53] RUN 14 K-8: recriando PFCP K=8
+[2026-08-20 00:40:19] RUN 14: DONE
+[2026-08-20 00:40:22] RUN 15 K-2: recriando PFCP K=2
+[2026-08-20 00:41:48] RUN 15: DONE
+[2026-08-20 00:41:51] RUN 16 K-1: recriando PFCP K=1
+[2026-08-20 00:43:17] RUN 16: DONE
+[2026-08-20 00:43:20] RUN 17 K-16: recriando PFCP K=16
+[2026-08-20 00:44:47] RUN 17: DONE
+[2026-08-20 00:44:50] RUN 18 K-8: recriando PFCP K=8
+[2026-08-20 00:46:18] RUN 18: DONE
+[2026-08-20 00:46:21] RUN 19 K-32: recriando PFCP K=32
+[2026-08-20 00:47:50] RUN 19: DONE
+[2026-08-20 00:47:53] RUN 20 K-4: recriando PFCP K=4
+[2026-08-20 00:49:21] RUN 20: DONE
+[2026-08-20 00:49:24] RUN 21 K-63: recriando PFCP K=63
+[2026-08-20 00:50:56] RUN 21: DONE
+[2026-08-20 00:50:59] RUN 22 K-32: recriando PFCP K=32
+[2026-08-20 00:52:33] RUN 22: DONE
+[2026-08-20 00:52:36] RUN 23 K-16: recriando PFCP K=16
+[2026-08-20 00:54:05] RUN 23: DONE
+[2026-08-20 00:54:08] RUN 24 K-8: recriando PFCP K=8
+[2026-08-20 00:55:36] RUN 24: DONE
+[2026-08-20 00:55:39] RUN 25 K-1: recriando PFCP K=1
+[2026-08-20 00:57:05] RUN 25: DONE
+[2026-08-20 00:57:08] RUN 26 K-63: recriando PFCP K=63
+[2026-08-20 00:58:40] RUN 26: DONE
+[2026-08-20 00:58:43] RUN 27 K-4: recriando PFCP K=4
+[2026-08-20 01:00:14] RUN 27: DONE
+[2026-08-20 01:00:17] RUN 28 K-2: recriando PFCP K=2
+[2026-08-20 01:01:43] RUN 28: DONE
+[2026-08-20 01:01:46] RUN 29 K-32: recriando PFCP K=32
+[2026-08-20 01:03:15] RUN 29: DONE
+[2026-08-20 01:03:18] RUN 30 K-8: recriando PFCP K=8
+[2026-08-20 01:04:46] RUN 30: DONE
+[2026-08-20 01:04:49] RUN 31 K-4: recriando PFCP K=4
+[2026-08-20 01:06:16] RUN 31: DONE
+[2026-08-20 01:06:19] RUN 32 K-1: recriando PFCP K=1
+[2026-08-20 01:07:45] RUN 32: DONE
+[2026-08-20 01:07:48] RUN 33 K-16: recriando PFCP K=16
+[2026-08-20 01:09:15] RUN 33: DONE
+[2026-08-20 01:09:18] RUN 34 K-63: recriando PFCP K=63
+[2026-08-20 01:10:51] RUN 34: DONE
+[2026-08-20 01:10:54] RUN 35 K-2: recriando PFCP K=2
+[2026-08-20 01:12:25] RUN 35: DONE
+[2026-08-20 01:12:28] RUN 36 K-1: recriando PFCP K=1
+[2026-08-20 01:13:53] RUN 36: DONE
+[2026-08-20 01:13:56] RUN 37 K-4: recriando PFCP K=4
+[2026-08-20 01:15:22] RUN 37: DONE
+[2026-08-20 01:15:25] RUN 38 K-16: recriando PFCP K=16
+[2026-08-20 01:16:53] RUN 38: DONE
+[2026-08-20 01:16:56] RUN 39 K-2: recriando PFCP K=2
+[2026-08-20 01:18:23] RUN 39: DONE
+[2026-08-20 01:18:26] RUN 40 K-63: recriando PFCP K=63
+[2026-08-20 01:19:57] RUN 40: DONE
+[2026-08-20 01:20:00] RUN 41 K-32: recriando PFCP K=32
+[2026-08-20 01:21:34] RUN 41: DONE
+[2026-08-20 01:21:37] RUN 42 K-8: recriando PFCP K=8
+[2026-08-20 01:23:06] RUN 42: DONE
+[2026-08-20 01:23:09] RUN 43 K-8: recriando PFCP K=8
+[2026-08-20 01:24:36] RUN 43: DONE
+[2026-08-20 01:24:39] RUN 44 K-2: recriando PFCP K=2
+[2026-08-20 01:26:05] RUN 44: DONE
+[2026-08-20 01:26:09] RUN 45 K-32: recriando PFCP K=32
+[2026-08-20 01:27:37] RUN 45: DONE
+[2026-08-20 01:27:40] RUN 46 K-4: recriando PFCP K=4
+[2026-08-20 01:29:09] RUN 46: DONE
+[2026-08-20 01:29:12] RUN 47 K-1: recriando PFCP K=1
+[2026-08-20 01:30:38] RUN 47: DONE
+[2026-08-20 01:30:41] RUN 48 K-63: recriando PFCP K=63
+[2026-08-20 01:32:12] RUN 48: DONE
+[2026-08-20 01:32:15] RUN 49 K-16: recriando PFCP K=16
+[2026-08-20 01:33:47] RUN 49: DONE
+[2026-08-20 01:33:50] RUN 50 K-32: recriando PFCP K=32
+[2026-08-20 01:35:20] RUN 50: DONE
+[2026-08-20 01:35:23] RUN 51 K-8: recriando PFCP K=8
+[2026-08-20 01:36:52] RUN 51: DONE
+[2026-08-20 01:36:55] RUN 52 K-4: recriando PFCP K=4
+[2026-08-20 01:38:22] RUN 52: DONE
+[2026-08-20 01:38:25] RUN 53 K-63: recriando PFCP K=63
+[2026-08-20 01:39:57] RUN 53: DONE
+[2026-08-20 01:40:00] RUN 54 K-1: recriando PFCP K=1
+[2026-08-20 01:41:31] RUN 54: DONE
+[2026-08-20 01:41:34] RUN 55 K-2: recriando PFCP K=2
+[2026-08-20 01:42:59] RUN 55: DONE
+[2026-08-20 01:43:02] RUN 56 K-16: recriando PFCP K=16
+[2026-08-20 01:44:29] RUN 56: DONE
+[2026-08-20 01:44:32] RUN 57 K-8: recriando PFCP K=8
+[2026-08-20 01:46:00] RUN 57: DONE
+[2026-08-20 01:46:03] RUN 58 K-32: recriando PFCP K=32
+[2026-08-20 01:47:32] RUN 58: DONE
+[2026-08-20 01:47:35] RUN 59 K-4: recriando PFCP K=4
+[2026-08-20 01:49:03] RUN 59: DONE
+[2026-08-20 01:49:06] RUN 60 K-16: recriando PFCP K=16
+[2026-08-20 01:50:34] RUN 60: DONE
+[2026-08-20 01:50:37] RUN 61 K-1: recriando PFCP K=1
+[2026-08-20 01:52:03] RUN 61: DONE
+[2026-08-20 01:52:06] RUN 62 K-63: recriando PFCP K=63
+[2026-08-20 01:53:38] RUN 62: DONE
+[2026-08-20 01:53:41] RUN 63 K-2: recriando PFCP K=2
+[2026-08-20 01:55:12] RUN 63: DONE
+[2026-08-20 01:55:15] RUN 64 K-2: recriando PFCP K=2
+[2026-08-20 01:56:40] RUN 64: DONE
+[2026-08-20 01:56:43] RUN 65 K-4: recriando PFCP K=4
+[2026-08-20 01:58:09] RUN 65: DONE
+[2026-08-20 01:58:12] RUN 66 K-16: recriando PFCP K=16
+[2026-08-20 01:59:39] RUN 66: DONE
+[2026-08-20 01:59:42] RUN 67 K-1: recriando PFCP K=1
+[2026-08-20 02:01:09] RUN 67: DONE
+[2026-08-20 02:01:12] RUN 68 K-32: recriando PFCP K=32
+[2026-08-20 02:02:41] RUN 68: DONE
+[2026-08-20 02:02:44] RUN 69 K-8: recriando PFCP K=8
+[2026-08-20 02:04:13] RUN 69: DONE
+[2026-08-20 02:04:16] RUN 70 K-63: recriando PFCP K=63
+[2026-08-20 02:05:48] RUN 70: DONE
+
+[2026-08-20 02:05:57] Validating final campaign: scalability
+[CHECK] scalability: status=finished completed=70/70 failed=0
+
+[2026-08-20 02:05:57] Campaign OK: scalability
+
+[2026-08-20 02:05:57] Starting final campaign: gate_allocation
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[OK] capacity reference: R_eff=1062.5 Mbps
+Campaign directory: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/gate_allocation_20260820_020559
+[2026-08-20 02:05:59] RUN 1 702010_matched: recriando PFCP K=3
+[2026-08-20 02:07:24] RUN 1: DONE
+[2026-08-20 02:07:27] RUN 2 503020_mismatched: recriando PFCP K=3
+[2026-08-20 02:08:53] RUN 2: DONE
+[2026-08-20 02:08:56] RUN 3 503020_matched: recriando PFCP K=3
+[2026-08-20 02:10:21] RUN 3: DONE
+[2026-08-20 02:10:24] RUN 4 equal_matched: recriando PFCP K=3
+[2026-08-20 02:11:50] RUN 4: DONE
+[2026-08-20 02:11:53] RUN 5 702010_mismatched: recriando PFCP K=3
+[2026-08-20 02:13:19] RUN 5: DONE
+[2026-08-20 02:13:22] RUN 6 equal_matched: recriando PFCP K=3
+[2026-08-20 02:14:48] RUN 6: DONE
+[2026-08-20 02:14:51] RUN 7 702010_mismatched: recriando PFCP K=3
+[2026-08-20 02:16:16] RUN 7: DONE
+[2026-08-20 02:16:19] RUN 8 503020_matched: recriando PFCP K=3
+[2026-08-20 02:17:45] RUN 8: DONE
+[2026-08-20 02:17:48] RUN 9 503020_mismatched: recriando PFCP K=3
+[2026-08-20 02:19:14] RUN 9: DONE
+[2026-08-20 02:19:17] RUN 10 702010_matched: recriando PFCP K=3
+[2026-08-20 02:20:43] RUN 10: DONE
+[2026-08-20 02:20:46] RUN 11 equal_matched: recriando PFCP K=3
+[2026-08-20 02:22:12] RUN 11: DONE
+[2026-08-20 02:22:15] RUN 12 503020_matched: recriando PFCP K=3
+[2026-08-20 02:23:41] RUN 12: DONE
+[2026-08-20 02:23:44] RUN 13 702010_matched: recriando PFCP K=3
+[2026-08-20 02:25:10] RUN 13: DONE
+[2026-08-20 02:25:13] RUN 14 702010_mismatched: recriando PFCP K=3
+[2026-08-20 02:26:39] RUN 14: DONE
+[2026-08-20 02:26:42] RUN 15 503020_mismatched: recriando PFCP K=3
+[2026-08-20 02:28:08] RUN 15: DONE
+[2026-08-20 02:28:11] RUN 16 702010_mismatched: recriando PFCP K=3
+[2026-08-20 02:29:37] RUN 16: DONE
+[2026-08-20 02:29:40] RUN 17 702010_matched: recriando PFCP K=3
+[2026-08-20 02:31:05] RUN 17: DONE
+[2026-08-20 02:31:08] RUN 18 equal_matched: recriando PFCP K=3
+[2026-08-20 02:32:34] RUN 18: DONE
+[2026-08-20 02:32:37] RUN 19 503020_mismatched: recriando PFCP K=3
+[2026-08-20 02:34:03] RUN 19: DONE
+[2026-08-20 02:34:06] RUN 20 503020_matched: recriando PFCP K=3
+[2026-08-20 02:35:32] RUN 20: DONE
+[2026-08-20 02:35:35] RUN 21 702010_matched: recriando PFCP K=3
+[2026-08-20 02:37:01] RUN 21: DONE
+[2026-08-20 02:37:04] RUN 22 equal_matched: recriando PFCP K=3
+[2026-08-20 02:38:30] RUN 22: DONE
+[2026-08-20 02:38:33] RUN 23 503020_mismatched: recriando PFCP K=3
+[2026-08-20 02:39:59] RUN 23: DONE
+[2026-08-20 02:40:02] RUN 24 702010_mismatched: recriando PFCP K=3
+[2026-08-20 02:41:27] RUN 24: DONE
+[2026-08-20 02:41:30] RUN 25 503020_matched: recriando PFCP K=3
+[2026-08-20 02:42:56] RUN 25: DONE
+[2026-08-20 02:42:59] RUN 26 503020_matched: recriando PFCP K=3
+[2026-08-20 02:44:25] RUN 26: DONE
+[2026-08-20 02:44:28] RUN 27 equal_matched: recriando PFCP K=3
+[2026-08-20 02:45:54] RUN 27: DONE
+[2026-08-20 02:45:57] RUN 28 503020_mismatched: recriando PFCP K=3
+[2026-08-20 02:47:23] RUN 28: DONE
+[2026-08-20 02:47:26] RUN 29 702010_mismatched: recriando PFCP K=3
+[2026-08-20 02:48:51] RUN 29: DONE
+[2026-08-20 02:48:54] RUN 30 702010_matched: recriando PFCP K=3
+[2026-08-20 02:50:20] RUN 30: DONE
+[2026-08-20 02:50:23] RUN 31 503020_mismatched: recriando PFCP K=3
+[2026-08-20 02:51:49] RUN 31: DONE
+[2026-08-20 02:51:52] RUN 32 702010_matched: recriando PFCP K=3
+[2026-08-20 02:53:17] RUN 32: DONE
+[2026-08-20 02:53:20] RUN 33 503020_matched: recriando PFCP K=3
+[2026-08-20 02:54:46] RUN 33: DONE
+[2026-08-20 02:54:49] RUN 34 equal_matched: recriando PFCP K=3
+[2026-08-20 02:56:15] RUN 34: DONE
+[2026-08-20 02:56:18] RUN 35 702010_mismatched: recriando PFCP K=3
+[2026-08-20 02:57:44] RUN 35: DONE
+[2026-08-20 02:57:47] RUN 36 702010_matched: recriando PFCP K=3
+[2026-08-20 02:59:13] RUN 36: DONE
+[2026-08-20 02:59:16] RUN 37 503020_mismatched: recriando PFCP K=3
+[2026-08-20 03:00:41] RUN 37: DONE
+[2026-08-20 03:00:44] RUN 38 equal_matched: recriando PFCP K=3
+[2026-08-20 03:02:10] RUN 38: DONE
+[2026-08-20 03:02:13] RUN 39 503020_matched: recriando PFCP K=3
+[2026-08-20 03:03:39] RUN 39: DONE
+[2026-08-20 03:03:42] RUN 40 702010_mismatched: recriando PFCP K=3
+[2026-08-20 03:05:08] RUN 40: DONE
+[2026-08-20 03:05:11] RUN 41 702010_matched: recriando PFCP K=3
+[2026-08-20 03:06:37] RUN 41: DONE
+[2026-08-20 03:06:40] RUN 42 equal_matched: recriando PFCP K=3
+[2026-08-20 03:08:06] RUN 42: DONE
+[2026-08-20 03:08:09] RUN 43 503020_mismatched: recriando PFCP K=3
+[2026-08-20 03:09:35] RUN 43: DONE
+[2026-08-20 03:09:38] RUN 44 702010_mismatched: recriando PFCP K=3
+[2026-08-20 03:11:04] RUN 44: DONE
+[2026-08-20 03:11:07] RUN 45 503020_matched: recriando PFCP K=3
+[2026-08-20 03:12:33] RUN 45: DONE
+[2026-08-20 03:12:36] RUN 46 503020_matched: recriando PFCP K=3
+[2026-08-20 03:14:01] RUN 46: DONE
+[2026-08-20 03:14:04] RUN 47 equal_matched: recriando PFCP K=3
+[2026-08-20 03:15:30] RUN 47: DONE
+[2026-08-20 03:15:33] RUN 48 503020_mismatched: recriando PFCP K=3
+[2026-08-20 03:16:59] RUN 48: DONE
+[2026-08-20 03:17:02] RUN 49 702010_mismatched: recriando PFCP K=3
+[2026-08-20 03:18:28] RUN 49: DONE
+[2026-08-20 03:18:31] RUN 50 702010_matched: recriando PFCP K=3
+[2026-08-20 03:19:57] RUN 50: DONE
+
+[2026-08-20 03:20:00] Validating final campaign: gate_allocation
+[CHECK] gate_allocation: status=finished completed=50/50 failed=0
+
+[2026-08-20 03:20:01] Campaign OK: gate_allocation
+
+[2026-08-20 03:20:01] Starting final campaign: traffic_model
+[OK] UPF metrics: http://127.0.0.1:8080/metrics
+[OK] preflight
+[OK] capacity reference: R_eff=1062.5 Mbps
+Campaign directory: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/traffic_model_20260820_032003
+[2026-08-20 03:20:03] RUN 1 traffic-poisson: recriando PFCP K=3
+[2026-08-20 03:21:28] RUN 1: DONE
+[2026-08-20 03:21:31] RUN 2 traffic-cbr: recriando PFCP K=3
+[2026-08-20 03:22:57] RUN 2: DONE
+[2026-08-20 03:23:00] RUN 3 traffic-onoff: recriando PFCP K=3
+[2026-08-20 03:24:26] RUN 3: DONE
+[2026-08-20 03:24:29] RUN 4 traffic-cbr: recriando PFCP K=3
+[2026-08-20 03:25:55] RUN 4: DONE
+[2026-08-20 03:25:58] RUN 5 traffic-onoff: recriando PFCP K=3
+[2026-08-20 03:27:24] RUN 5: DONE
+[2026-08-20 03:27:27] RUN 6 traffic-poisson: recriando PFCP K=3
+[2026-08-20 03:28:53] RUN 6: DONE
+[2026-08-20 03:28:56] RUN 7 traffic-cbr: recriando PFCP K=3
+[2026-08-20 03:30:22] RUN 7: DONE
+[2026-08-20 03:30:25] RUN 8 traffic-onoff: recriando PFCP K=3
+[2026-08-20 03:31:51] RUN 8: DONE
+[2026-08-20 03:31:54] RUN 9 traffic-poisson: recriando PFCP K=3
+[2026-08-20 03:33:20] RUN 9: DONE
+[2026-08-20 03:33:23] RUN 10 traffic-onoff: recriando PFCP K=3
+[2026-08-20 03:34:49] RUN 10: DONE
+[2026-08-20 03:34:52] RUN 11 traffic-poisson: recriando PFCP K=3
+[2026-08-20 03:36:18] RUN 11: DONE
+[2026-08-20 03:36:21] RUN 12 traffic-cbr: recriando PFCP K=3
+[2026-08-20 03:37:47] RUN 12: DONE
+[2026-08-20 03:37:50] RUN 13 traffic-poisson: recriando PFCP K=3
+[2026-08-20 03:39:16] RUN 13: DONE
+[2026-08-20 03:39:19] RUN 14 traffic-onoff: recriando PFCP K=3
+[2026-08-20 03:40:45] RUN 14: DONE
+[2026-08-20 03:40:48] RUN 15 traffic-cbr: recriando PFCP K=3
+[2026-08-20 03:42:13] RUN 15: DONE
+[2026-08-20 03:42:16] RUN 16 traffic-cbr: recriando PFCP K=3
+[2026-08-20 03:43:42] RUN 16: DONE
+[2026-08-20 03:43:45] RUN 17 traffic-onoff: recriando PFCP K=3
+[2026-08-20 03:45:11] RUN 17: DONE
+[2026-08-20 03:45:14] RUN 18 traffic-poisson: recriando PFCP K=3
+[2026-08-20 03:46:40] RUN 18: DONE
+[2026-08-20 03:46:43] RUN 19 traffic-poisson: recriando PFCP K=3
+[2026-08-20 03:48:09] RUN 19: DONE
+[2026-08-20 03:48:12] RUN 20 traffic-cbr: recriando PFCP K=3
+[2026-08-20 03:49:38] RUN 20: DONE
+[2026-08-20 03:49:41] RUN 21 traffic-onoff: recriando PFCP K=3
+[2026-08-20 03:51:07] RUN 21: DONE
+[2026-08-20 03:51:10] RUN 22 traffic-poisson: recriando PFCP K=3
+[2026-08-20 03:52:36] RUN 22: DONE
+[2026-08-20 03:52:39] RUN 23 traffic-cbr: recriando PFCP K=3
+[2026-08-20 03:54:05] RUN 23: DONE
+[2026-08-20 03:54:08] RUN 24 traffic-onoff: recriando PFCP K=3
+[2026-08-20 03:55:34] RUN 24: DONE
+[2026-08-20 03:55:37] RUN 25 traffic-poisson: recriando PFCP K=3
+[2026-08-20 03:57:03] RUN 25: DONE
+[2026-08-20 03:57:06] RUN 26 traffic-onoff: recriando PFCP K=3
+[2026-08-20 03:58:32] RUN 26: DONE
+[2026-08-20 03:58:35] RUN 27 traffic-cbr: recriando PFCP K=3
+[2026-08-20 04:00:01] RUN 27: DONE
+[2026-08-20 04:00:04] RUN 28 traffic-cbr: recriando PFCP K=3
+[2026-08-20 04:01:30] RUN 28: DONE
+[2026-08-20 04:01:33] RUN 29 traffic-onoff: recriando PFCP K=3
+[2026-08-20 04:02:59] RUN 29: DONE
+[2026-08-20 04:03:02] RUN 30 traffic-poisson: recriando PFCP K=3
+[2026-08-20 04:04:28] RUN 30: DONE
+
+[2026-08-20 04:04:31] Validating final campaign: traffic_model
+[CHECK] traffic_model: status=finished completed=30/30 failed=0
+
+[2026-08-20 04:04:31] Campaign OK: traffic_model
+
+[2026-08-20 04:04:31] PAPER CAMPAIGN FINISHED
+
+[2026-08-20 04:04:31] 400 final scientific runs completed.
+
+[2026-08-20 04:04:31] Master log: /home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/paper_master_20260819_180105.log
