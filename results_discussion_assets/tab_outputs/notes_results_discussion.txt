@@ -1,0 +1,15 @@
+1) Cross-layer causality. TAS increases mean E2E latency by 225.167 µs relative to passthrough, while the measured internal TAS hold is 222.786 µs. The residual is only 2.380 µs. This is the central evidence behind Fig. 4: the additional externally observed latency is almost entirely explained by deliberate gate holding.
+
+2) Analytical agreement. Across the hyperperiod sweep, analytical 2T/9 and measured mean hold produce R^2=0.99999931, with maximum relative deviation 1.293%. Fig. 3 uses a parity representation because the two original curves were visually indistinguishable.
+
+3) Rare-event deadline behavior. Across deadline-instrumented runs, 2,282,297,238 deadline samples produced 2,233,313 misses (aggregate DMR=0.000978537; observed conformance=99.9021%). This supports a high-conformance software scheduling claim, not a universal hard-real-time guarantee.
+
+4) Capacity and deadline tails are distinct phenomena. Fig. 7 shades rho<=1 as a capacity-admissible/lossless region, not as a deadline-admissible region. Deadline misses already occur at low rho, whereas substantial packet loss emerges only in overload. The grouped Spearman association between rho and DMR is rho=0.548 (p=0.16) when SciPy is available.
+
+5) Traffic robustness. Mean deadline miss ratios are CBR=0.695‰, poisson=0.783‰, ON/OFF=0.896‰. Fig. 8 deliberately uses independent colored point/CI marks rather than a connecting line, because the traffic models are categorical rather than ordered.
+
+6) Scalability. From K=2 to K=63, mean process cost changes by approximately 1.377x. Fig. 9 presents computational cost and deadline fidelity on explicitly color-coded axes.
+
+7) Candidate high-value insight (Fig. 11). Deadline miss rate scales almost linearly with gate-cycle frequency 1/T (R^2=0.999980). This is scientifically distinct from Fig. 3: mean gate behavior follows the analytical calendar, while rare software-tail events increase with how often gate cycles are executed. Keep Fig. 11 if space permits; it strengthens the interpretation that rare misses are not explained by simple offered-load saturation.
+
+8) Suggested Results & Discussion order: Fig. 1 scheduler E2E behavior -> Fig. 4 cross-layer latency decomposition -> Fig. 2 processing overhead -> Fig. 3 analytical/experimental agreement -> Fig. 10 gate allocation -> Fig. 5 packet-size robustness -> Fig. 6 queue threshold -> Fig. 7 capacity/overload envelope -> Fig. 8 traffic robustness -> Fig. 9 scalability. Use Fig. 11 as the closing mechanistic insight or move it to an extended discussion if the journal page budget is tight.

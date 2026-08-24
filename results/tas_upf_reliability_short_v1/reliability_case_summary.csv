@@ -1,0 +1,5 @@
+Metric,Passthrough_mean,Passthrough_std,TAS_mean,TAS_std,Delta_TAS_minus_PASS,Delta_unit,Relative_change_pct,Bootstrap_CI95_low,Bootstrap_CI95_high,Wilcoxon_p,TAS_better,Tie,TAS_worse,Pairs
+Critical packet loss (%),2.513,0.5574,2.323,0.4909,-0.19,pp,-7.56,-0.282,-0.092,0.011719,8,1,1,10
+Temporal failure (%),2.515,0.5565,2.327,0.4881,-0.188,pp,-7.48,-0.281,-0.089,0.011719,8,1,1,10
+Relative deadline miss (%),0.002,0.0042,0.004,0.0097,0.002,pp,100.0,-0.002,0.007,0.75,1,7,2,10
+Excess latency P99 (us),44.652,1.3375,876.4,1.1738,831.748,us,1862.73,830.948,832.696,0.001953,0,0,10,10

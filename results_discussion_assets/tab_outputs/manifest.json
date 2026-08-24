@@ -1,0 +1,53 @@
+{
+  "repo_root": "/home/ubuntu/Agentic-B5G-QoS-TSN",
+  "output_root": "/home/ubuntu/Agentic-B5G-QoS-TSN",
+  "paper_campaign_dirs": {
+    "scheduler": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/scheduler_20260819_180750",
+    "hyperperiod": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/hyperperiod_20260819_190718",
+    "packet_size": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/packet_size_20260819_200642",
+    "queue_size": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/queue_size_20260819_212100",
+    "load": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/load_20260819_222021",
+    "scalability": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/scalability_20260820_001901",
+    "gate_allocation": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/gate_allocation_20260820_020559",
+    "traffic_model": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4/traffic_model_20260820_032003"
+  },
+  "deadline_campaign_dirs": {
+    "e2e_reference": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/tas_upf_deadline_campaign_v1/e2e_reference_20260820_151830",
+    "deadline_hyperperiod": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/tas_upf_deadline_campaign_v1/deadline_hyperperiod_20260820_154814",
+    "deadline_load": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/tas_upf_deadline_campaign_v1/deadline_load_20260820_164745",
+    "deadline_traffic": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/tas_upf_deadline_campaign_v1/deadline_traffic_20260820_184636",
+    "deadline_scalability": "/home/ubuntu/Agentic-B5G-QoS-TSN/results/tas_upf_deadline_campaign_v1/deadline_scalability_20260820_193113"
+  },
+  "figures": [
+    "fig01_scheduler_latency_ci.pdf",
+    "fig01_scheduler_latency_ci.png",
+    "fig02_scheduler_overhead_grayscale.pdf",
+    "fig02_scheduler_overhead_grayscale.png",
+    "fig03_hyperperiod_parity.pdf",
+    "fig03_hyperperiod_parity.png",
+    "fig04_cross_layer_latency_decomposition.pdf",
+    "fig04_cross_layer_latency_decomposition.png",
+    "fig05_packet_size_hold_boxplot.pdf",
+    "fig05_packet_size_hold_boxplot.png",
+    "fig06_queue_size_threshold.pdf",
+    "fig06_queue_size_threshold.png",
+    "fig07_load_operating_region.pdf",
+    "fig07_load_operating_region.png",
+    "fig08_traffic_model_robustness.pdf",
+    "fig08_traffic_model_robustness.png",
+    "fig09_scalability_cost_deadline.pdf",
+    "fig09_scalability_cost_deadline.png",
+    "fig10_gate_allocation_heatmap.pdf",
+    "fig10_gate_allocation_heatmap.png",
+    "fig11_deadline_cycle_frequency.pdf",
+    "fig11_deadline_cycle_frequency.png"
+  ],
+  "tables": [
+    "notes_results_discussion.txt",
+    "table01_scheduler_summary.csv",
+    "table02_deadline_operating_envelope.csv",
+    "table03_statistical_tests.csv"
+  ],
+  "scipy_available": true,
+  "note": "Fig. 11 is a candidate additional mechanistic figure; core set remains Figs. 1-10."
+}

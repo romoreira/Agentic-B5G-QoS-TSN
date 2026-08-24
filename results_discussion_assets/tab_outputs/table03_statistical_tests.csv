@@ -1,0 +1,9 @@
+analysis,test,statistic,effect_size,effect_name,p_raw,notes,p_holm
+Packet size vs TAS mean hold,Kruskal-Wallis,38.412235294117636,0.7647163398692808,epsilon_squared,9.212382557487046e-08,Tests whether hold distributions differ across packet sizes.,5.527429534492227e-07
+Traffic model vs deadline miss ratio,Kruskal-Wallis,16.93935483870966,0.5533094384707282,epsilon_squared,0.0002097325481127987,CBR vs Poisson approximation vs ON/OFF.,0.0006291976443383962
+Hyperperiod vs deadline miss ratio,Kruskal-Wallis,36.58879819870533,0.933022172186259,epsilon_squared,5.621793356342221e-08,Tests whether DMR distributions differ across T.,3.935255349439555e-07
+Offered load vs deadline miss ratio,Spearman,0.5476190476190477,0.5476190476190477,rho,0.1600256425388966,Useful for distinguishing deadline tails from simple load saturation.,0.3200512850777932
+Number of classes K vs process cycles,Spearman,1.0,1.0,rho,0.0,Monotonic scalability trend in datapath processing cost.,0.0
+Number of classes K vs deadline miss ratio,Spearman,0.48571428571428577,0.48571428571428577,rho,0.3287230320699709,Quantifies whether deadline degradation is monotonic in K.,0.3287230320699709
+Analytical hold (2T/9) vs measured hold,Linear regression,0.9999993099813274,1.0016512003852118,slope,3.450093958301636e-07,intercept=0.402471; statistic column reports R^2.,1.725046979150818e-06
+Gate-cycle frequency (1/T) vs deadline miss ratio,Linear regression,0.9999796071793522,0.5623735075229541,slope_per_mille_per_kHz,1.0196462307821022e-05,intercept=0.005219; statistic column reports R^2.,4.078584923128409e-05
