@@ -1,6 +1,6 @@
 # SliceTAS
 
-## KeepON inspired time aware UPF egress shaping for mobile slices
+## Time aware UPF egress shaping for mobile slices
 
 SliceTAS is a proposed BESS UPF plugin that brings the main architectural insight of KeepON into a mobile network dataplane setting. The goal is not to reproduce KeepON at the NIC driver level. The goal is to build a UPF level time aware egress shaper that can protect QoS flows or slices with different timing promises under shared bottleneck contention.
 
