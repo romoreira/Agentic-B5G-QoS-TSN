@@ -1682,3 +1682,45 @@ message TasQueueCommandGetStatusResponse {
   repeated TasClassStatus classes = 18;
 }
 
+/**
+ * Per-packet trace (TasQueue trace_* commands).
+ *
+ * One 48-byte record per packet at its terminal TasQueue outcome; layout in
+ * core/modules/tas_trace_format.h. The buffer never wraps: once full, further
+ * events increment `overflow` and are not recorded.
+ */
+message TasQueueCommandTraceStartArg {
+  // Number of records to preallocate. Zero means 1,048,576.
+  uint64 capacity = 1;
+  // Also record packets without a TAS-UPF probe header (probe_id = 0).
+  bool trace_untagged = 2;
+}
+
+message TasQueueCommandTraceDumpArg {
+  // Output file inside the bess container; must be under /tmp/.
+  string path = 1;
+}
+
+message TasQueueCommandTraceStatusResponse {
+  bool enabled = 1;
+  uint64 capacity = 2;
+  uint64 claimed = 3;
+  uint64 recorded = 4;
+  uint64 overflow = 5;
+  uint64 untagged_skipped = 6;
+  bool trace_untagged = 7;
+  uint64 start_realtime_ns = 8;
+  uint64 stop_realtime_ns = 9;
+  uint32 record_bytes = 10;
+  // Packets still queued; they have no terminal record yet.
+  uint64 backlog = 11;
+}
+
+message TasQueueCommandTraceDumpResponse {
+  string path = 1;
+  uint64 records = 2;
+  uint64 overflow = 3;
+  uint64 unwritten = 4;
+  uint64 untagged_skipped = 5;
+  uint64 bytes = 6;
+}

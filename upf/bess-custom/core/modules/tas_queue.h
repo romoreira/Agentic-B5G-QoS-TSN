@@ -14,6 +14,7 @@
 #include "../kmod/llring.h"
 #include "../module.h"
 #include "../pb/module_msg.pb.h"
+#include "tas_trace_format.h"
 
 class TasQueue final : public Module {
  public:
@@ -46,6 +47,15 @@ class TasQueue final : public Module {
   CommandResponse CommandGetStatus(const bess::pb::EmptyArg &arg);
 
   CommandResponse CommandResetStats(const bess::pb::EmptyArg &arg);
+
+  // Per-packet trace (probe_id, enqueue/release times, terminal event).
+  CommandResponse CommandTraceStart(
+      const bess::pb::TasQueueCommandTraceStartArg &arg);
+  CommandResponse CommandTraceStop(const bess::pb::EmptyArg &arg);
+  CommandResponse CommandTraceStatus(const bess::pb::EmptyArg &arg);
+  CommandResponse CommandTraceDump(
+      const bess::pb::TasQueueCommandTraceDumpArg &arg);
+  CommandResponse CommandTraceFree(const bess::pb::EmptyArg &arg);
 
   CheckConstraintResult CheckModuleConstraints() const override;
 
@@ -148,6 +158,18 @@ class TasQueue final : public Module {
   void UpdatePeak(std::atomic<uint64_t> *peak, uint64_t value);
   void ResetStats();
 
+  bool TraceOn() const {
+    return trace_enabled_.load(std::memory_order_acquire);
+  }
+
+  // Records the terminal outcome of pkt. Must be called before the packet
+  // is freed or handed downstream. schedule may be null.
+  void TraceEvent(const Schedule *schedule, bess::Packet *pkt, uint8_t event,
+                  int16_t class_index, uint64_t q_ns, uint64_t r_ns,
+                  bool q_valid, uint8_t burst_pos);
+
+  void TraceRelease();
+
   std::array<ClassRuntime, kMaxClasses> class_runtime_;
 
   // Metadata IDs.
@@ -195,6 +217,21 @@ class TasQueue final : public Module {
 
   std::atomic<uint64_t> max_process_cycles_{0};
   std::atomic<uint64_t> max_task_cycles_{0};
+
+  // Per-packet trace. The buffer is (re)allocated only by trace_start, a
+  // THREAD_UNSAFE command issued with workers paused. Writers claim slots
+  // with fetch_add; when the buffer is full the event is counted in
+  // trace_overflow_ and not recorded (no wrap-around, no silent loss).
+  tas_trace::Record *trace_buf_ = nullptr;
+  uint64_t trace_capacity_ = 0;
+  bool trace_untagged_ = false;
+  uint64_t trace_start_ns_ = 0;
+  uint64_t trace_stop_ns_ = 0;
+
+  std::atomic<bool> trace_enabled_{false};
+  std::atomic<uint64_t> trace_next_{0};
+  std::atomic<uint64_t> trace_overflow_{0};
+  std::atomic<uint64_t> trace_untagged_skipped_{0};
 };
 
 #endif  // BESS_MODULES_TAS_QUEUE_H_

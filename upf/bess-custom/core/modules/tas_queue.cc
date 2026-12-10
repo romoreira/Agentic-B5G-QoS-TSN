@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <time.h>
@@ -13,6 +15,7 @@
 #include <utility>
 
 #include "../utils/time.h"
+#include "tas_probe.h"
 
 namespace {
 
@@ -26,6 +29,17 @@ constexpr uint64_t kMaxQueueSize = 16384;
 constexpr uint64_t kMaxCalendarSlots = 1ULL << 20;
 
 constexpr int kPacketOverheadBytes = 24;
+
+// Per-packet trace capacity bounds (records of 48 bytes).
+constexpr uint64_t kDefaultTraceCapacity = 1ULL << 20;  // 48 MiB
+constexpr uint64_t kMaxTraceCapacity = 1ULL << 23;      // 384 MiB
+
+uint64_t RealtimeNs() {
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL +
+         static_cast<uint64_t>(ts.tv_nsec);
+}
 
 bool ValidMode(bess::pb::TasMode mode) {
   switch (mode) {
@@ -66,6 +80,21 @@ const Commands TasQueue::cmds = {
 
     {"reset_stats", "EmptyArg",
      MODULE_CMD_FUNC(&TasQueue::CommandResetStats), Command::THREAD_UNSAFE},
+
+    {"trace_start", "TasQueueCommandTraceStartArg",
+     MODULE_CMD_FUNC(&TasQueue::CommandTraceStart), Command::THREAD_UNSAFE},
+
+    {"trace_stop", "EmptyArg",
+     MODULE_CMD_FUNC(&TasQueue::CommandTraceStop), Command::THREAD_UNSAFE},
+
+    {"trace_status", "EmptyArg",
+     MODULE_CMD_FUNC(&TasQueue::CommandTraceStatus), Command::THREAD_SAFE},
+
+    {"trace_dump", "TasQueueCommandTraceDumpArg",
+     MODULE_CMD_FUNC(&TasQueue::CommandTraceDump), Command::THREAD_UNSAFE},
+
+    {"trace_free", "EmptyArg",
+     MODULE_CMD_FUNC(&TasQueue::CommandTraceFree), Command::THREAD_UNSAFE},
 };
 
 TasQueue::TasQueue() : Module() {
@@ -474,6 +503,7 @@ CommandResponse TasQueue::Init(const bess::pb::TasQueueArg &arg) {
 
 void TasQueue::DeInit() {
   FreeQueues();
+  TraceRelease();
 
   std::shared_ptr<const Schedule> empty;
   std::atomic_store_explicit(
@@ -564,6 +594,11 @@ bool TasQueue::EnqueuePacket(
     unknown_class_drops_.fetch_add(
         1, std::memory_order_relaxed);
 
+    if (TraceOn()) {
+      TraceEvent(&schedule, pkt, tas_trace::kEventDropUnknownClass,
+                 class_index, now_ns, 0, true, 0);
+    }
+
     bess::Packet::Free(pkt);
     return false;
   }
@@ -574,6 +609,11 @@ bool TasQueue::EnqueuePacket(
   if (!cfg.enabled) {
     unknown_class_drops_.fetch_add(
         1, std::memory_order_relaxed);
+
+    if (TraceOn()) {
+      TraceEvent(&schedule, pkt, tas_trace::kEventDropUnknownClass,
+                 class_index, now_ns, 0, true, 0);
+    }
 
     bess::Packet::Free(pkt);
     return false;
@@ -588,6 +628,11 @@ bool TasQueue::EnqueuePacket(
 
     runtime.dropped_full.fetch_add(
         1, std::memory_order_relaxed);
+
+    if (TraceOn()) {
+      TraceEvent(&schedule, pkt, tas_trace::kEventDropQueueFull,
+                 class_index, now_ns, 0, true, 0);
+    }
 
     bess::Packet::Free(pkt);
     return false;
@@ -605,6 +650,11 @@ bool TasQueue::EnqueuePacket(
 
     runtime.dropped_full.fetch_add(
         1, std::memory_order_relaxed);
+
+    if (TraceOn()) {
+      TraceEvent(&schedule, pkt, tas_trace::kEventDropQueueFull,
+                 class_index, now_ns, 0, true, 0);
+    }
 
     bess::Packet::Free(pkt);
     return false;
@@ -627,6 +677,11 @@ bool TasQueue::EnqueuePacket(
 
     runtime.dropped_full.fetch_add(
         1, std::memory_order_relaxed);
+
+    if (TraceOn()) {
+      TraceEvent(&schedule, pkt, tas_trace::kEventDropQueueFull,
+                 class_index, now_ns, 0, true, 0);
+    }
 
     bess::Packet::Free(pkt);
     return false;
@@ -659,8 +714,17 @@ void TasQueue::ProcessBatch(
       count, std::memory_order_relaxed);
 
   const auto schedule = LoadSchedule();
+  const bool trace_on = TraceOn();
 
   if (!schedule) {
+    if (trace_on) {
+      const uint64_t t = RealtimeNs();
+      for (uint32_t i = 0; i < count; i++) {
+        TraceEvent(nullptr, batch->pkts()[i],
+                   tas_trace::kEventDropNoSchedule, kNoClass, t, 0, true, 0);
+      }
+    }
+
     bess::Packet::Free(batch->pkts(), count);
 
     unknown_class_drops_.fetch_add(
@@ -681,6 +745,16 @@ void TasQueue::ProcessBatch(
     packets_passthrough_.fetch_add(
         count, std::memory_order_relaxed);
 
+    if (trace_on) {
+      // A passthrough packet is never queued: q_ns == r_ns == arrival time.
+      const uint64_t t = RealtimeNs();
+      for (uint32_t i = 0; i < count; i++) {
+        bess::Packet *pkt = batch->pkts()[i];
+        TraceEvent(schedule.get(), pkt, tas_trace::kEventPassthrough,
+                   LookupPacketClass(*schedule, pkt), t, t, true, 0);
+      }
+    }
+
     // Stop the local cycle measurement before invoking downstream modules.
     const uint64_t elapsed =
         rdtsc() - cycle_start;
@@ -698,6 +772,15 @@ void TasQueue::ProcessBatch(
       attr_offset(class_attr_id_);
 
   if (class_offset < 0) {
+    if (trace_on) {
+      const uint64_t t = RealtimeNs();
+      for (uint32_t i = 0; i < count; i++) {
+        TraceEvent(schedule.get(), batch->pkts()[i],
+                   tas_trace::kEventDropUnknownClass, kNoClass, t, 0, true,
+                   0);
+      }
+    }
+
     bess::Packet::Free(batch->pkts(), count);
 
     unknown_class_drops_.fetch_add(
@@ -729,6 +812,12 @@ void TasQueue::ProcessBatch(
     if (class_index == kNoClass) {
       unknown_class_drops_.fetch_add(
           1, std::memory_order_relaxed);
+
+      if (trace_on) {
+        TraceEvent(schedule.get(), pkt,
+                   tas_trace::kEventDropUnknownClass, kNoClass, now_ns, 0,
+                   true, 0);
+      }
 
       bess::Packet::Free(pkt);
       continue;
@@ -872,6 +961,8 @@ uint32_t TasQueue::DrainClass(
   const auto timestamp_offset =
       attr_offset(enqueue_ts_attr_id_);
 
+  const bool trace_on = TraceOn();
+
   uint32_t output_count = 0;
 
   for (uint32_t i = 0; i < dequeued; i++) {
@@ -880,9 +971,10 @@ uint32_t TasQueue::DrainClass(
 
     uint64_t hold_ns = 0;
     bool timestamp_valid = false;
+    uint64_t enqueue_ns = 0;
 
     if (timestamp_offset >= 0) {
-      const uint64_t enqueue_ns =
+      enqueue_ns =
           get_attr_with_offset<uint64_t>(
               timestamp_offset, pkt);
 
@@ -914,6 +1006,12 @@ uint32_t TasQueue::DrainClass(
       late_drops_.fetch_add(
           1, std::memory_order_relaxed);
 
+      if (trace_on) {
+        TraceEvent(&schedule, pkt, tas_trace::kEventDropLate, class_index,
+                   enqueue_ns, now_ns, timestamp_valid,
+                   static_cast<uint8_t>(std::min<uint32_t>(i, 255)));
+      }
+
       bess::Packet::Free(pkt);
       continue;
     }
@@ -926,6 +1024,14 @@ uint32_t TasQueue::DrainClass(
 
       late_releases_.fetch_add(
           1, std::memory_order_relaxed);
+    }
+
+    if (trace_on) {
+      TraceEvent(&schedule, pkt,
+                 late ? tas_trace::kEventReleasedLate
+                      : tas_trace::kEventReleased,
+                 class_index, enqueue_ns, now_ns, timestamp_valid,
+                 static_cast<uint8_t>(std::min<uint32_t>(i, 255)));
     }
 
     batch->pkts()[output_count++] = pkt;
@@ -1522,6 +1628,258 @@ TasQueue::CheckModuleConstraints() const {
   }
 
   return status;
+}
+
+// ---------------------------------------------------------------------------
+// Per-packet trace
+// ---------------------------------------------------------------------------
+
+void TasQueue::TraceEvent(const Schedule *schedule, bess::Packet *pkt,
+                          uint8_t event, int16_t class_index, uint64_t q_ns,
+                          uint64_t r_ns, bool q_valid, uint8_t burst_pos) {
+  tas_probe::ProbeInfo info;
+  const bool probe = tas_probe::ParseFrame(
+      pkt->head_data<const uint8_t *>(),
+      static_cast<size_t>(pkt->head_len()), &info);
+
+  if (!probe && !trace_untagged_) {
+    trace_untagged_skipped_.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
+
+  const uint64_t idx =
+      trace_next_.fetch_add(1, std::memory_order_relaxed);
+
+  if (trace_buf_ == nullptr || idx >= trace_capacity_) {
+    trace_overflow_.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
+
+  tas_trace::Record &rec = trace_buf_[idx];
+
+  rec.q_ns = q_ns;
+  rec.r_ns = r_ns;
+  rec.probe_id = probe ? info.probe_id : 0;
+  rec.run_tag = probe ? info.run_tag : 0;
+
+  uint32_t q_phase = 0;
+  uint32_t r_phase = 0;
+  uint32_t generation = 0;
+  uint8_t mode = 0;
+
+  if (schedule != nullptr && schedule->hyperperiod_ns != 0) {
+    if (q_valid && q_ns != 0) {
+      q_phase = static_cast<uint32_t>(PhaseNs(*schedule, q_ns));
+    }
+    if (r_ns != 0) {
+      r_phase = static_cast<uint32_t>(PhaseNs(*schedule, r_ns));
+    }
+    generation = static_cast<uint32_t>(schedule->generation);
+    mode = static_cast<uint8_t>(schedule->mode);
+  }
+
+  rec.q_phase_ns = q_phase;
+  rec.r_phase_ns = r_phase;
+  rec.schedule_generation = generation;
+  rec.wire_len = static_cast<uint16_t>(
+      std::min<int>(pkt->total_len(), 0xffff));
+
+  const auto class_offset = attr_offset(class_attr_id_);
+  rec.class_value =
+      class_offset >= 0 ? get_attr_with_offset<uint8_t>(class_offset, pkt)
+                        : 0;
+  rec.class_index = static_cast<int8_t>(class_index);
+  rec.mode = mode;
+
+  uint8_t flags = 0;
+  if (probe) {
+    flags |= tas_trace::kFlagProbeValid;
+    if (info.encapsulated) {
+      flags |= tas_trace::kFlagEncapsulated;
+    }
+  }
+  if (q_valid && q_ns != 0) {
+    flags |= tas_trace::kFlagQValid;
+  }
+  rec.flags = flags;
+  rec.burst_pos = burst_pos;
+  rec.reserved = 0;
+
+  // event != 0 marks the record complete.
+  __atomic_store_n(&rec.event, event, __ATOMIC_RELEASE);
+}
+
+void TasQueue::TraceRelease() {
+  trace_enabled_.store(false, std::memory_order_release);
+  std::free(trace_buf_);
+  trace_buf_ = nullptr;
+  trace_capacity_ = 0;
+  trace_next_.store(0, std::memory_order_relaxed);
+  trace_overflow_.store(0, std::memory_order_relaxed);
+  trace_untagged_skipped_.store(0, std::memory_order_relaxed);
+}
+
+CommandResponse TasQueue::CommandTraceStart(
+    const bess::pb::TasQueueCommandTraceStartArg &arg) {
+  if (queued_packets_.load(std::memory_order_relaxed) != 0) {
+    return CommandFailure(
+        EBUSY, "cannot start a trace while packets are queued");
+  }
+
+  const uint64_t capacity =
+      arg.capacity() == 0 ? kDefaultTraceCapacity : arg.capacity();
+
+  if (capacity > kMaxTraceCapacity) {
+    return CommandFailure(EINVAL, "trace capacity must be in [1,%llu]",
+                          static_cast<unsigned long long>(kMaxTraceCapacity));
+  }
+
+  trace_enabled_.store(false, std::memory_order_release);
+
+  if (trace_buf_ == nullptr || trace_capacity_ != capacity) {
+    TraceRelease();
+
+    auto *buf = static_cast<tas_trace::Record *>(
+        std::calloc(capacity, sizeof(tas_trace::Record)));
+
+    if (buf == nullptr) {
+      return CommandFailure(ENOMEM, "cannot allocate %llu trace records",
+                            static_cast<unsigned long long>(capacity));
+    }
+
+    trace_buf_ = buf;
+    trace_capacity_ = capacity;
+  } else {
+    std::memset(static_cast<void *>(trace_buf_), 0,
+                capacity * sizeof(tas_trace::Record));
+  }
+
+  trace_untagged_ = arg.trace_untagged();
+  trace_next_.store(0, std::memory_order_relaxed);
+  trace_overflow_.store(0, std::memory_order_relaxed);
+  trace_untagged_skipped_.store(0, std::memory_order_relaxed);
+  trace_start_ns_ = RealtimeNs();
+  trace_stop_ns_ = 0;
+
+  trace_enabled_.store(true, std::memory_order_release);
+
+  return CommandTraceStatus(bess::pb::EmptyArg());
+}
+
+CommandResponse TasQueue::CommandTraceStop(const bess::pb::EmptyArg &) {
+  if (TraceOn()) {
+    trace_enabled_.store(false, std::memory_order_release);
+    trace_stop_ns_ = RealtimeNs();
+  }
+
+  return CommandTraceStatus(bess::pb::EmptyArg());
+}
+
+CommandResponse TasQueue::CommandTraceStatus(const bess::pb::EmptyArg &) {
+  bess::pb::TasQueueCommandTraceStatusResponse response;
+
+  const uint64_t claimed = trace_next_.load(std::memory_order_relaxed);
+
+  response.set_enabled(TraceOn());
+  response.set_capacity(trace_capacity_);
+  response.set_claimed(claimed);
+  response.set_recorded(std::min(claimed, trace_capacity_));
+  response.set_overflow(trace_overflow_.load(std::memory_order_relaxed));
+  response.set_untagged_skipped(
+      trace_untagged_skipped_.load(std::memory_order_relaxed));
+  response.set_trace_untagged(trace_untagged_);
+  response.set_start_realtime_ns(trace_start_ns_);
+  response.set_stop_realtime_ns(trace_stop_ns_);
+  response.set_record_bytes(sizeof(tas_trace::Record));
+  response.set_backlog(queued_packets_.load(std::memory_order_relaxed));
+
+  return CommandSuccess(response);
+}
+
+CommandResponse TasQueue::CommandTraceDump(
+    const bess::pb::TasQueueCommandTraceDumpArg &arg) {
+  if (TraceOn()) {
+    return CommandFailure(EBUSY, "stop the trace before dumping it");
+  }
+
+  if (trace_buf_ == nullptr) {
+    return CommandFailure(EINVAL, "no trace buffer; run trace_start first");
+  }
+
+  const std::string &path = arg.path();
+
+  if (path.compare(0, 5, "/tmp/") != 0 ||
+      path.find("..") != std::string::npos || path.size() > 1024) {
+    return CommandFailure(EINVAL,
+                          "path must be an absolute path under /tmp/");
+  }
+
+  const uint64_t recorded =
+      std::min(trace_next_.load(std::memory_order_relaxed), trace_capacity_);
+
+  uint64_t unwritten = 0;
+  for (uint64_t i = 0; i < recorded; i++) {
+    if (trace_buf_[i].event == tas_trace::kEventUnwritten) {
+      unwritten++;
+    }
+  }
+
+  tas_trace::FileHeader header;
+  std::memset(&header, 0, sizeof(header));
+  std::memcpy(header.magic, tas_trace::kFileMagic, sizeof(header.magic));
+  header.version = tas_trace::kFileVersion;
+  header.record_bytes = sizeof(tas_trace::Record);
+  header.capacity = trace_capacity_;
+  header.recorded = recorded;
+  header.overflow = trace_overflow_.load(std::memory_order_relaxed);
+  header.untagged_skipped =
+      trace_untagged_skipped_.load(std::memory_order_relaxed);
+  header.start_realtime_ns = trace_start_ns_;
+  header.stop_realtime_ns = trace_stop_ns_;
+  header.dump_realtime_ns = RealtimeNs();
+  header.trace_untagged = trace_untagged_ ? 1 : 0;
+  header.unwritten = unwritten;
+
+  const auto schedule = LoadSchedule();
+  if (schedule) {
+    header.hyperperiod_ns = schedule->hyperperiod_ns;
+    header.phase_offset_ns = schedule->phase_offset_ns;
+    header.slot_ns = schedule->slot_ns;
+    header.mode_at_dump = static_cast<uint32_t>(schedule->mode);
+  }
+
+  FILE *fp = std::fopen(path.c_str(), "wb");
+  if (fp == nullptr) {
+    return CommandFailure(errno, "cannot open %s", path.c_str());
+  }
+
+  bool ok = std::fwrite(&header, sizeof(header), 1, fp) == 1;
+  if (ok && recorded > 0) {
+    ok = std::fwrite(trace_buf_, sizeof(tas_trace::Record), recorded, fp) ==
+         recorded;
+  }
+  if (std::fclose(fp) != 0) {
+    ok = false;
+  }
+
+  if (!ok) {
+    return CommandFailure(EIO, "short write to %s", path.c_str());
+  }
+
+  bess::pb::TasQueueCommandTraceDumpResponse response;
+  response.set_path(path);
+  response.set_records(recorded);
+  response.set_overflow(header.overflow);
+  response.set_unwritten(unwritten);
+  response.set_untagged_skipped(header.untagged_skipped);
+  response.set_bytes(sizeof(header) + recorded * sizeof(tas_trace::Record));
+
+  return CommandSuccess(response);
+}
+
+CommandResponse TasQueue::CommandTraceFree(const bess::pb::EmptyArg &) {
+  TraceRelease();
+  return CommandSuccess();
 }
 
 ADD_MODULE(
