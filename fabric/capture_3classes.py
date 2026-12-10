@@ -37,7 +37,11 @@ def main():
     parser.add_argument("--name", required=True, help="Unique capture name, without extension")
     parser.add_argument("--pps", type=float, default=100.0, help="Packets/s per QFI")
     parser.add_argument("--total", type=int, default=100, help="Packets per QFI")
+    parser.add_argument("--phase-streams", type=int, default=1,
+                        help="Stagger this many equal-rate streams over the 1 ms cycle")
     parser.add_argument("--server", default="127.0.0.1")
+    parser.add_argument("--tx-only", action="store_true",
+                        help="Capture only N3 TX; RETURN RX is captured by the Linux NIC")
     parser.add_argument("--topology", type=Path, default=Path(os.environ.get(
         "FABRIC_TOPOLOGY_CONFIG", str(Path.home() / "fabric-topology.env"))))
     args = parser.parse_args()
@@ -45,6 +49,8 @@ def main():
         parser.error("--name must contain only letters, digits, underscores and hyphens")
     if args.pps <= 0 or args.total <= 0:
         parser.error("--pps and --total must be positive")
+    if args.phase_streams <= 0 or args.total % args.phase_streams:
+        parser.error("--total must be divisible by --phase-streams")
 
     sys.modules["trex_stl_lib"] = stl
     sys.modules["trex_stl_lib.api"] = api
@@ -55,20 +61,34 @@ def main():
     config = topology(args.topology)
     profile.UE_N3_MAC = config["UE_N3_MAC"]
     profile.UPF_N3_MAC = config["UPF_N3_MAC"]
-    streams = profile.register().get_streams([
-        "--session", "all", "--pps", str(args.pps), "--total", str(args.total)
-    ])
+    generator = profile.register()
+    streams = [
+        api.STLStream(
+            name=f"qfi{sid}_phase{phase}",
+            packet=api.STLPktBuilder(pkt=generator._packet(sid)),
+            mode=api.STLTXSingleBurst(
+                total_pkts=args.total // args.phase_streams,
+                pps=args.pps / args.phase_streams,
+            ),
+            isg=phase * 1000.0 / args.phase_streams,
+        )
+        for sid in (1, 2, 3)
+        for phase in range(args.phase_streams)
+    ]
 
     client = STLClient(server=args.server)
     client.connect()
     capture = None
     try:
-        client.reset(ports=[0, 1])
-        client.set_service_mode(ports=[0, 1])
+        ports = [0] if args.tx_only else [0, 1]
+        client.reset(ports=ports)
+        client.set_service_mode(ports=ports)
         capture = client.start_capture(
-            tx_ports=[0], rx_ports=[1], limit=6 * args.total + 100,
+            tx_ports=[0], rx_ports=[] if args.tx_only else [1],
+            limit=(3 if args.tx_only else 6) * args.total + 100,
             mode="fixed", endpoint=f"file:///tmp/{args.name}.pcapng",
-            bpf_filter="udp and (dst port 2152 or dst port 9000)",
+            bpf_filter="udp and dst port 2152" if args.tx_only else
+                       "udp and (dst port 2152 or dst port 9000)",
         )
         client.add_streams(streams, ports=[0])
         client.start(ports=[0], force=True)
