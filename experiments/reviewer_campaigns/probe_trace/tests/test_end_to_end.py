@@ -51,6 +51,7 @@ import trex_probe  # noqa: E402
 RUN_TAG = 0x5A17C0DE
 TOTAL = 200
 PPS = 1000.0
+PHASE_STREAMS = 4
 T0 = 1_765_400_000_000_000_000  # arbitrary CLOCK_REALTIME origin (ns)
 WINDOWS = {1: (0, 333_000), 2: (333_000, 666_000), 3: (666_000, 1_000_000)}
 
@@ -64,22 +65,28 @@ def emulate_field_engine():
     """Return list of (sid, n, frame_bytes) as TRex would transmit them."""
     streams = trex_probe.register().get_streams(
         ["--session", "all", "--pps", str(PPS), "--total", str(TOTAL),
-         "--run-tag", hex(RUN_TAG)])
+         "--run-tag", hex(RUN_TAG), "--phase-streams", str(PHASE_STREAMS)])
+    if len(streams) != 3 * PHASE_STREAMS:
+        fail("wrong number of TRex streams")
     out = []
     for st in streams:
         sid = int(st.kw["name"].split("session")[1][0])
+        phase = int(st.kw["name"].split("_phase")[1])
         vm = st.kw["packet"].kw["vm"].args[0]
         var, wr = vm[0].kw, vm[1].kw
         assert var["op"] == "inc" and var["size"] == 4
-        assert var["min_value"] == sid << 28
+        assert var["min_value"] == (sid << 28) | (phase << 20)
+        assert abs(st.kw["isg"] - phase * 1000.0 / PHASE_STREAMS) < 1e-9
+        assert st.kw["mode"].kw["total_pkts"] == TOTAL // PHASE_STREAMS
         template = bytearray(bytes(st.kw["packet"].kw["pkt"]))
         legacy = bytes(trex_probe_legacy_frame(sid))
         if len(template) != len(legacy):
             fail(f"frame size {len(template)} != legacy {len(legacy)} (sid {sid})")
-        for n in range(TOTAL):
+        for k in range(TOTAL // PHASE_STREAMS):
             f = bytearray(template)
-            struct.pack_into("!I", f, wr["pkt_offset"], var["min_value"] + n)
-            out.append((sid, n, bytes(f)))
+            struct.pack_into("!I", f, wr["pkt_offset"], var["min_value"] + k)
+            n = phase * (TOTAL // PHASE_STREAMS) + k  # per-session index
+            out.append((sid, n, bytes(f), var["min_value"] + k))
     return out
 
 
@@ -175,8 +182,7 @@ def scenario(tmp, exe, frames, name, overflow=0, lose_rx=0, dup_tx=False,
     d.mkdir()
     lines, tx, rx = [], [], []
     drop_ids = []
-    for i, (sid, n, f) in enumerate(frames):
-        pid = (sid << 28) + n
+    for i, (sid, n, f, pid) in enumerate(frames):
         t = T0 + int(n * 1e9 / PPS) + sid * 7_000
         q = t + 40_000
         w0, w1 = WINDOWS[sid]
@@ -192,7 +198,7 @@ def scenario(tmp, exe, frames, name, overflow=0, lose_rx=0, dup_tx=False,
         if dup_tx and i == 3:
             tx.append((t + 1, f))
     if leak_drop:
-        f = next(fr for s, n, fr in frames if (s << 28) + n == drop_ids[0])
+        f = next(fr for _s, _n, fr, p in frames if p == drop_ids[0])
         rx.append((T0 + 5, decap(f)))
     rx = rx[lose_rx:]
     out = run_writer(exe, lines, d / "trace.bin", overflow)
@@ -201,7 +207,8 @@ def scenario(tmp, exe, frames, name, overflow=0, lose_rx=0, dup_tx=False,
     write_pcapng(d / "tx.pcapng", tx)
     write_pcap_nano(d / "rx.pcap", rx)
     meta = {"run_tag": RUN_TAG, "total_per_session": TOTAL, "id_session_shift": 28,
-            "sessions": {str(s): {"probe_id_base": s << 28} for s in (1, 2, 3)}}
+            "sessions": {str(s): {"probe_id_base": s << 28} for s in (1, 2, 3)},
+            "streams": trex_probe.stream_plan([1, 2, 3], TOTAL, PHASE_STREAMS, PPS)}
     (d / "meta.json").write_text(json.dumps(meta))
     snap = {"get_schedule": {"classes": [
         {"qfi": q, "window_start_ns": a, "window_end_ns": b} for q, (a, b) in WINDOWS.items()]}}
@@ -219,7 +226,7 @@ def main():
     frames = emulate_field_engine()
     if len(frames) != 3 * TOTAL:
         fail("wrong frame count")
-    for _, _, f in frames[:5] + frames[-5:]:
+    for _, _, f, _ in frames[:5] + frames[-5:]:
         check_checksums(f)
 
     with tempfile.TemporaryDirectory() as td:
@@ -228,7 +235,7 @@ def main():
 
         # Parser agreement: C++ vs Python on N3, N6 and PSC forms + negatives.
         samples = []
-        for sid, n, f in frames[::37]:
+        for sid, n, f, _ in frames[::37]:
             samples += [f, decap(f), with_psc(f, sid)]
         bad = bytearray(frames[0][2])
         bad[bad.find(b"TSNP")] ^= 0xFF  # corrupt magic

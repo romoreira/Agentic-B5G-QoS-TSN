@@ -12,6 +12,7 @@ set -euo pipefail
 
 PPS="${PPS:-100}"
 TOTAL="${TOTAL:-100}"
+PHASE_STREAMS="${PHASE_STREAMS:-1}"
 CAPACITY="${CAPACITY:-65536}"
 RETURN_IF="${RETURN_IF:-enp8s0np0}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/tas_upf_campaign}"
@@ -49,7 +50,7 @@ echo "== context"
   echo "ue_clock_services=$(systemctl is-active tas-phc2sys tas-phc2sys-return | tr '\n' ' ')"
   echo "upf_clock_service=$(upf 'systemctl is-active tas-phc2sys')"
   echo "upf_image=$(upf "sudo -n docker inspect bess --format '{{.Config.Image}} {{.Image}}'")"
-  echo "pps=$PPS total=$TOTAL capacity=$CAPACITY"
+  echo "pps=$PPS total=$TOTAL phase_streams=$PHASE_STREAMS capacity=$CAPACITY"
 } | tee "$out/context.txt"
 upf "bash $UPF_REPO/upf/tas-trace.sh snapshot" > "$out/upf_before.snapshot.json"
 upf "sudo -n docker exec bess bessctl show module accessRxL4Cksum" \
@@ -69,7 +70,7 @@ sudo -n kill -0 "$tcpdump_pid" || { echo "tcpdump died"; cat "$out/tcpdump.stder
 
 echo "== send probes"
 python3 fabric/capture_probes.py --name "$name" --pps "$PPS" --total "$TOTAL" \
-  --meta "$out/meta.json"
+  --phase-streams "$PHASE_STREAMS" --tx-only --meta "$out/meta.json"
 
 sleep 2
 sudo -n kill -INT "$tcpdump_pid"

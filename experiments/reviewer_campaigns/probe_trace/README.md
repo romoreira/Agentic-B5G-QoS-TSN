@@ -134,6 +134,13 @@ cd ~/Agentic-B5G-QoS-TSN
 bash experiments/reviewer_campaigns/probe_trace/preflight_probe_trace.sh
 ```
 
+The preflight always captures in TX-only mode (`--tx-only`), like the
+node-ue `capture_3classes.py`, because RETURN RX comes from the Linux NIC.
+To reproduce the E1 operating point, pass the same staggering:
+`PHASE_STREAMS=<n> PPS=<pps> TOTAL=<total> bash .../preflight_probe_trace.sh`.
+Each phase stream gets its own ID block,
+`(session << 28) | (phase << 20) | n`.
+
 **Acceptance (100 probes × 3 QFIs):** `RESULT: PASS`. That means
 `tx == expected`, every TX ID has exactly one terminal record,
 `rx == forwarded`, there are no duplicates, `overflow = unwritten = 0`, and

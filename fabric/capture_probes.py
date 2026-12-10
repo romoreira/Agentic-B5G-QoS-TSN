@@ -51,6 +51,11 @@ def main():
                         help="32-bit run tag (default: random)")
     parser.add_argument("--payload-bytes", type=int, default=None,
                         help="Inner UDP payload bytes (default: legacy size)")
+    parser.add_argument("--phase-streams", type=int, default=1,
+                        help="Stagger this many equal-rate streams over the cycle")
+    parser.add_argument("--cycle-us", type=float, default=1000.0)
+    parser.add_argument("--tx-only", action="store_true",
+                        help="Capture only N3 TX; RETURN RX is captured by the Linux NIC")
     parser.add_argument("--meta", type=Path, required=True,
                         help="Where to write the run metadata JSON")
     parser.add_argument("--server", default="127.0.0.1")
@@ -76,12 +81,16 @@ def main():
     profile.UPF_N3_MAC = config["UPF_N3_MAC"]
 
     tunables = ["--session", args.session, "--pps", str(args.pps),
-                "--total", str(args.total), "--run-tag", hex(run_tag)]
+                "--total", str(args.total), "--run-tag", hex(run_tag),
+                "--phase-streams", str(args.phase_streams),
+                "--cycle-us", str(args.cycle_us)]
     if args.payload_bytes is not None:
         tunables += ["--payload-bytes", str(args.payload_bytes)]
     streams = profile.register().get_streams(tunables)
 
     sessions = [1, 2, 3] if args.session == "all" else [int(args.session)]
+    plan = profile.stream_plan(sessions, args.total, args.phase_streams,
+                               args.pps, args.cycle_us)
     meta = {
         "name": args.name,
         "run_tag": run_tag,
@@ -97,6 +106,10 @@ def main():
             }
             for sid in sessions
         },
+        "phase_streams": args.phase_streams,
+        "cycle_us": args.cycle_us,
+        "tx_only": args.tx_only,
+        "streams": plan,
         "id_session_shift": profile.ID_SESSION_SHIFT,
         "profile": str(profile_path),
         "server_capture": f"tmp/{args.name}.pcapng",
@@ -106,12 +119,15 @@ def main():
     client.connect()
     capture = None
     try:
-        client.reset(ports=[0, 1])
-        client.set_service_mode(ports=[0, 1])
+        ports = [0] if args.tx_only else [0, 1]
+        client.reset(ports=ports)
+        client.set_service_mode(ports=ports)
         capture = client.start_capture(
-            tx_ports=[0], rx_ports=[1], limit=6 * args.total * len(sessions) + 100,
+            tx_ports=[0], rx_ports=[] if args.tx_only else [1],
+            limit=(3 if args.tx_only else 6) * args.total * len(sessions) + 100,
             mode="fixed", endpoint=f"file:///tmp/{args.name}.pcapng",
-            bpf_filter="udp and (dst port 2152 or dst port 9000)",
+            bpf_filter="udp and dst port 2152" if args.tx_only else
+                       "udp and (dst port 2152 or dst port 9000)",
         )
         meta["tx_start_realtime_ns"] = time.time_ns()
         client.add_streams(streams, ports=[0])

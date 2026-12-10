@@ -117,9 +117,14 @@ def main():
     shift = int(meta.get("id_session_shift", 28))
     total = int(meta["total_per_session"])
     expected = set()
-    for s in meta["sessions"].values():
-        base = int(s["probe_id_base"])
-        expected.update(range(base, base + total))
+    if meta.get("streams"):
+        for st in meta["streams"]:
+            base = int(st["probe_id_base"])
+            expected.update(range(base, base + int(st["count"])))
+    else:
+        for s in meta["sessions"].values():
+            base = int(s["probe_id_base"])
+            expected.update(range(base, base + total))
 
     tx, tx_stats = load_capture(args.tx, run_tag, want_encapsulated=True)
     rx, rx_stats = load_capture(args.rx, run_tag, want_encapsulated=False)
