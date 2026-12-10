@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <time.h>
 #include <sstream>
 #include <utility>
 
@@ -431,7 +432,7 @@ CommandResponse TasQueue::Init(const bess::pb::TasQueueArg &arg) {
   enqueue_ts_attr_id_ =
       AddMetadataAttr("tas_enqueue_ns",
                       sizeof(uint64_t),
-                      AccessMode::kRead);
+                      AccessMode::kUpdate);
 
   if (enqueue_ts_attr_id_ < 0) {
     return CommandFailure(
@@ -553,7 +554,10 @@ bool TasQueue::EnqueuePacket(
     int16_t class_index,
     bess::Packet *pkt,
     uint64_t now_ns) {
-  (void)now_ns;
+  const auto timestamp_offset = attr_offset(enqueue_ts_attr_id_);
+  if (timestamp_offset >= 0) {
+    set_attr_with_offset<uint64_t>(timestamp_offset, pkt, now_ns);
+  }
 
   if (class_index < 0 ||
       class_index >= static_cast<int16_t>(kMaxClasses)) {
@@ -709,8 +713,11 @@ void TasQueue::ProcessBatch(
     return;
   }
 
+  struct timespec wall_time;
+  clock_gettime(CLOCK_REALTIME, &wall_time);
   const uint64_t now_ns =
-      tsc_to_ns(cycle_start);
+      static_cast<uint64_t>(wall_time.tv_sec) * 1000000000ULL +
+      static_cast<uint64_t>(wall_time.tv_nsec);
 
   for (uint32_t i = 0; i < count; i++) {
     bess::Packet *pkt =
@@ -981,8 +988,11 @@ struct task_result TasQueue::RunTask(
     return finish(true, 0, 0);
   }
 
+  struct timespec wall_time;
+  clock_gettime(CLOCK_REALTIME, &wall_time);
   const uint64_t now_ns =
-      tsc_to_ns(cycle_start);
+      static_cast<uint64_t>(wall_time.tv_sec) * 1000000000ULL +
+      static_cast<uint64_t>(wall_time.tv_nsec);
 
   int16_t selected_class = kNoClass;
 

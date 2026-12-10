@@ -450,7 +450,12 @@ git -C "$UPF_DIR" rev-parse HEAD | tee "$LOG_DIR/upf-commit.txt"
   die "route_control.py ausente em $UPF_DIR/conf"
 
 log "Baixando imagens com métricas por slice"
-sudo docker pull "$MLX5_BESS_IMAGE"
+if [[ "${USE_LOCAL_BESS_IMAGE:-0}" == 1 ]]; then
+  sudo docker image inspect "$MLX5_BESS_IMAGE" >/dev/null ||
+    die "Imagem local ausente: $MLX5_BESS_IMAGE"
+else
+  sudo docker pull "$MLX5_BESS_IMAGE"
+fi
 sudo docker pull "$PFCP_IMAGE"
 
 sudo docker image inspect "$MLX5_BESS_IMAGE" >/dev/null ||
