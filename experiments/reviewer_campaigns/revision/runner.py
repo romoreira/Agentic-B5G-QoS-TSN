@@ -446,9 +446,9 @@ def fetch_tx(name, dest):
 
 
 def start_rx(path):
-    # --immediate-mode: deliver each packet at once; with block buffering the
-    # last packets of a run were lost when tcpdump was interrupted.
-    return subprocess.Popen(["sudo", "-n", "tcpdump", "--immediate-mode", "-B", "262144",
+    # --immediate-mode + -U: every packet is delivered and written at once.
+    # The capture is stopped by signalling tcpdump itself (stop_rx), never sudo.
+    return subprocess.Popen(["sudo", "-n", "tcpdump", "--immediate-mode", "-U", "-B", "262144",
                              "-ni", ENV["return_if"], "-Q", "in",
                              "-j", "adapter_unsynced", "--time-stamp-precision=nano",
                              "-w", str(path), "udp and dst port 9000"],
@@ -456,11 +456,14 @@ def start_rx(path):
 
 
 def stop_rx(proc, path):
-    sh(["sudo", "-n", "kill", "-INT", str(proc.pid)], check=False)
+    time.sleep(1.0)
+    pat = f"^tcpdump .* -w {path} "  # the tcpdump process only, not its sudo parent
+    sh(["sudo", "-n", "pkill", "-INT", "-f", pat], check=False)
     try:
-        proc.wait(timeout=20)
+        proc.wait(timeout=30)
     except subprocess.TimeoutExpired:
-        sh(["sudo", "-n", "kill", "-9", str(proc.pid)], check=False)
+        sh(["sudo", "-n", "pkill", "-9", "-f", pat], check=False)
+        proc.wait(timeout=10)
     sh(["sudo", "-n", "chown", f"{os.getuid()}:{os.getgid()}", str(path)], check=False)
     return Path(str(path) + ".stderr").read_text().strip()
 
@@ -558,14 +561,14 @@ def execute_run(cdir, state, cfg):
     eth = {k: eth_a.get(k, 0) - eth_b.get(k, 0) for k in eth_a
            if any(s in k for s in ("rx_packets", "rx_bytes", "discard", "drop", "out_of_buffer", "missed"))}
     probes_rx = val["rx"]["probes"]
-    kdrop = 0
+    kdrop = None  # None = tcpdump did not report its statistics (unclean stop)
     for line in tcpdump_err.splitlines():
         if "dropped by kernel" in line:
             kdrop = int(line.split()[0])
     receiver = {"rx_out_of_buffer": eth.get("rx_out_of_buffer", 0),
                 "rx_discards_phy": eth.get("rx_discards_phy", 0),
                 "tcpdump_kernel_drops": kdrop}
-    receiver_clean = all(v == 0 for v in receiver.values())
+    receiver_clean = all(v == 0 for v in receiver.values())  # None != 0 -> unclean
     summary = {
         "receiver": receiver, "receiver_clean": receiver_clean,
         "id": cfg["id"], "block": cfg["block"], "point": cfg["point"], "mode": cfg["mode"],
