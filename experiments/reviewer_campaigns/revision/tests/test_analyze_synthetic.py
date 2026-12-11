@@ -190,6 +190,16 @@ def main():
                            make_run(c2, rid, "B7b", pt, m, rep, [1, 2, 3], 50, rng, sched(4, be=True),
                                     {"background": {"frame_bytes": 512}}),
                            int(off), int(off * (1 if m == "passthrough" else 0.5)))
+        q = subprocess.run([sys.executable, str(REV / "revision_figures.py"), str(c), str(c2), "--out",
+                            str(Path(td) / "extra")], capture_output=True, text=True)
+        print(q.stdout[-800:], q.stderr[-2000:])
+        assert q.returncode == 0 and "FAILED" not in q.stdout, "revision_figures.py failed"
+        for fn in ("fig_conformance_theta.pdf", "fig_phase_map_pdv.pdf"):
+            assert (Path(td) / "extra" / "figures" / fn).exists(), fn
+        ex = (Path(td) / "extra" / "summary_extra.md").read_text()
+        for key in ("C(theta)", "Phase map", "Phase-locked talker", "B3 — QFI1 mean hold"):
+            assert key in ex, key
+        print(ex[:3000])
         p = subprocess.run([sys.executable, str(REV / "analyze_revision.py"), str(c), str(c2), "--out",
                             str(c / "analysis")], capture_output=True, text=True)
         print(p.stdout[-800:], p.stderr[-2000:])
