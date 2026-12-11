@@ -114,7 +114,18 @@ def fmt(m, h=None, d=3):
 
 # ------------------------------------------------------------------ loading
 
+CAMPAIGNS = []  # all campaign dirs, oldest first; a block comes from the last one that has it
+
+
+def block_dir(block, default):
+    for c in reversed(CAMPAIGNS):
+        if (c / f"{block}.csv").exists():
+            return c
+    return default
+
+
 def load_block(cdir, block):
+    cdir = block_dir(block, cdir)
     p = cdir / f"{block}.csv"
     if not p.exists():
         return []
@@ -129,7 +140,7 @@ def load_block(cdir, block):
     cache = {}
     for (rid, sess), r in last.items():
         if rid not in cache:
-            ps = cdir / "runs" / rid / "per_session.csv"
+            ps = run_dir(cdir, rid) / "per_session.csv"
             cache[rid] = {x["session"]: x for x in csv.DictReader(open(ps))} if ps.exists() else {}
         extra = cache[rid].get(sess)
         if extra:
@@ -140,6 +151,9 @@ def load_block(cdir, block):
 
 
 def run_dir(cdir, rid):
+    for c in reversed(CAMPAIGNS or [cdir]):
+        if (c / "runs" / rid).exists():
+            return c / "runs" / rid
     return cdir / "runs" / rid
 
 
@@ -480,7 +494,7 @@ def block_b3(cdir, out, plt, name="B3_industrial", title="B3 — Industrial case
     rows = [r for r in rows if r["session"] == "1"]
     hdr = ["mode", "reps", "QFI1 loss_% (95% CI)", "deadline miss_%", "temporal failure_%", "excess p99_us",
            "excess max_us", "C_sent QFI1", "lost before TQ", "TQ full", "TQ late", "lost after TQ",
-           "background delivered_%"]
+           "background delivered_%", "slice policer red (all pkts)"]
     T, losses_loc = [], []
     for m in MODES:
         R = [r for r in rows if r["mode"] == m]
@@ -501,18 +515,24 @@ def block_b3(cdir, out, plt, name="B3_industrial", title="B3 — Industrial case
                   int(sum(f(r["lost_before_tasqueue"]) or 0 for r in R)),
                   int(sum(f(r.get("ev_drop_queue_full")) or 0 for r in R)),
                   int(sum(f(r.get("ev_drop_late")) or 0 for r in R)), int(after),
-                  fmt(mci(bgd)[0], d=2)])
-        sinks = Counter()
+                  fmt(mci(bgd)[0], d=2),
+                  int(sum(f(r.get("slice_meter_red")) or 0 for r in R)) if any("slice_meter_red" in r for r in R) else "-"])
+        sinks, gates = Counter(), Counter()
         for r in R:
             for k, v in json.loads(r.get("upf_sinks_nonzero") or "{}").items():
                 sinks[k] += v
-        losses_loc.append([m, "; ".join(f"{k}={v}" for k, v in sinks.most_common(6)) or "none"])
+            for mod, g in json.loads(r.get("qos_gates_nonzero") or "{}").items():
+                for gate, v in g.items():
+                    gates[f"{mod}:{gate}"] += v
+        losses_loc.append([m, "; ".join(f"{k}={v}" for k, v in sinks.most_common(6)) or "none",
+                           "; ".join(f"{k}={v}" for k, v in sorted(gates.items())) or "-"])
     out.table(name, hdr, T, title,
               "Critical flow QFI1: 1000 pps, 128 B payload, window 125 us, relative deadline 2000 us on TX→RX. "
               "Loss localisation per probe: before TasQueue / TasQueue full / TasQueue late / after TasQueue. "
               "Background delivered = RETURN rx_packets_phy − probes over packets sent.")
-    out.table(f"{name}_sinks", ["mode", "UPF drop sinks (all packets, sum over reps)"], losses_loc,
-              f"{name.split('_')[0]} — Where the UPF dropped packets")
+    out.table(f"{name}_sinks", ["mode", "UPF drop sinks (all packets, sum over reps)",
+                                "QoS meter gates (1 green, 2 yellow, 3 red, 4 fail, 5 unmetered/status, 0 unconnected)"],
+              losses_loc, f"{name.split('_')[0]} — Where the UPF dropped packets")
     for b, (d, p, n) in paired_vs_tas(rows, "temporal_failure_pct", ("rep",)).items():
         out.text(f"Paired temporal failure TAS−{b}: mean {d:+.4f} pp, Wilcoxon p={p:.2g} (n={n})")
     # ON/OFF alignment (R1-m20)
@@ -571,7 +591,6 @@ def block_b5(cdir, out, plt):
             continue
         r0 = next(r for r in rows if r["id"] == rid)
         W, H, off = windows_of(cdir, rid)
-        cal = load_json(cdir / "calibration" / "B5_sync_pdv" / "calibration.json") or {}
         for p in P:
             q = p.get("class_value")
             if isinstance(p.get("q_ns"), int) and q in W:
@@ -588,12 +607,16 @@ def block_b5(cdir, out, plt):
         T.append([sig(pt), m, n, fmt(c, h), fmt(mci([(f(r["hold_mean_ns"]) or 0) / 1e3 for r in R])[0], d=1),
                   fmt(mci([(f(r["tx_to_rx_p99_ns"]) or 0) / 1e3 for r in R])[0], d=1),
                   fmt(st.fmean(ph), d=1) if ph else "-", fmt(st.pstdev(ph), d=1) if ph else "-"])
-    cal = load_json(cdir / "calibration" / "B5_sync_pdv" / "calibration.json")
+    cal = load_json(block_dir("B5_sync_pdv", cdir) / "calibration" / "B5_sync_pdv" / "calibration.json")
     out.table("B5_sync_pdv", ["PDV σ_us", "mode", "runs", "C_sent (95% CI)", "hold_mean_us", "tx_to_rx_p99_us",
                               "arrival phase error mean_us", "arrival phase sd_us"], T,
               "B5 — Synchronized talker with declared uplink PDV (R1-M4d)",
               "Talker launched on CLOCK_REALTIME (PTP) to arrive at window start + 20 us; PDV normal(3σ, σ), "
-              f"mean compensated. Arrival phase measured at TasQueue (q_i). Calibration: {cal}")
+              "mean compensated, one draw per sub-stream (50 per class and run). Arrival phase measured at "
+              "TasQueue (q_i) relative to the nominal target. Calibration (3 runs, sigma = 0): start latency "
+              f"{(cal or {}).get('start_latency_us', float('nan')):.1f} us, run-to-run range "
+              f"{(cal or {}).get('run_to_run_range_us', float('nan')):.1f} us, within-run IQR "
+              f"{[round(r['iqr_us'], 1) for r in (cal or {}).get('per_run', [])]} us.")
     if plt:
         fig, ax = plt.subplots(figsize=(4.2, 2.6))
         for m in sorted({r["mode"] for r in rows}, key=MODES.index):
@@ -614,8 +637,9 @@ def block_b5(cdir, out, plt):
         savefig(plt, fig, out, "B5_sync_pdv")
 
 
-def block_b7(cdir, out, plt):
-    rows = load_block(cdir, "B7_best_effort")
+def block_b7(cdir, out, plt, name="B7_best_effort",
+             title="B7 — Best effort under a non-work-conserving calendar, 1 Gb/s policer (R1-m14)"):
+    rows = load_block(cdir, name)
     if not rows:
         return
     g = defaultdict(dict)
@@ -632,9 +656,9 @@ def block_b7(cdir, out, plt):
         c, h, _ = mci([f(x["C_sent"]) for x in allrows])
         T.append([int(pt.replace("be", "")), m, len(R), fmt(*mci(thr)[:2], d=1), fmt(mci(dlv)[0], d=2),
                   fmt(c, h), int(sum(f(r.get("tas_queue_full_drops")) or 0 for r in R.values()))])
-    out.table("B7_best_effort", ["BE offered_Mbps", "mode", "runs", "BE delivered_Mbps (95% CI)", "BE delivered_%",
+    out.table(name, ["BE offered_Mbps", "mode", "runs", "BE delivered_Mbps (95% CI)", "BE delivered_%",
                                  "C_sent reserved classes", "TasQueue full drops (all)"], T,
-              "B7 — Best effort under a non-work-conserving calendar (R1-m14)",
+              title,
               "K=4: QFI1–3 reserved 250 us each, QFI4 best effort served only in the residual 250 us of each "
               "1 ms cycle; reserved classes carry only low-rate probes. Delivered rate from RETURN "
               "rx_packets_phy − probes over the 6 s run.")
@@ -644,11 +668,12 @@ def block_b7(cdir, out, plt):
             pts = sorted([t for t in T if t[1] == m], key=lambda t: t[0])
             ax.plot([t[0] for t in pts], [float(str(t[3]).split("±")[0]) for t in pts], marker="o", label=m,
                     color=MODE_COLORS.get(m))
-        ax.plot([0, 800], [0, 800], ls=":", color="k", lw=0.8)
+        top = max(t[0] for t in T)
+        ax.plot([0, top], [0, top], ls=":", color="k", lw=0.8)
         ax.set_xlabel("BE offered (Mb/s)")
         ax.set_ylabel("BE delivered (Mb/s)")
         ax.legend(frameon=False, fontsize=7)
-        savefig(plt, fig, out, "B7_best_effort")
+        savefig(plt, fig, out, name)
 
 
 def block_b6(cdir, out, plt):
@@ -687,54 +712,77 @@ def block_b6(cdir, out, plt):
 
 
 def block_b4(cdir, out, plt):
+    cdir = block_dir("B4_capacity", cdir)
     p = cdir / "B4_capacity.csv"
     if not p.exists():
         return
-    rows = list(csv.DictReader(open(p)))
-    last = {r["id"]: r for r in rows}
+    rows = list({r["id"]: r for r in csv.DictReader(open(p))}.values())
+    if "grid" not in rows[0]:
+        out.text("**B4: old-format capacity results (binary search) — superseded, not reported.**")
+        return
     T = []
-    for r in sorted(last.values(), key=lambda r: (int(r["frame_bytes"]), MODES.index(r["mode"]))):
-        mpps = f(r["lossless_mpps"]) or 0
+    for r in sorted(rows, key=lambda r: (int(r["frame_bytes"]), MODES.index(r["mode"]))):
+        mpps = f(r["lossless_mpps"])
         fb = int(r["frame_bytes"])
-        T.append([fb, r["mode"], fmt(mpps, d=3), fmt(mpps * fb * 8 / 1e3, d=2),
-                  r["first_lossy_mpps"] or "-", r["confirm_all_lossless"], r["confirm_loss_max"],
-                  fmt(f(r["tasQueue_cpp_median"]), d=0), fmt(f(r["port_rx_cpp_median"]), d=0)])
+        sh_i, sh_l = f(r["tasQueue_cycle_share_idle"]), f(r["tasQueue_cycle_share_at_lossless"])
+        T.append([fb, r["mode"], fmt(mpps, d=2) if mpps is not None else "< grid min",
+                  fmt(mpps * fb * 8 / 1e3, d=2) if mpps else "-", r["first_lossy_mpps"] or "-",
+                  r["generator_limit_mpps"] or "-",
+                  fmt(100 * sh_i, d=1) if sh_i is not None else "-",
+                  fmt(100 * sh_l, d=1) if sh_l is not None else "-",
+                  fmt(f(r["tasQueue_cpp_at_lossless"]), d=0)])
     out.table("B4_capacity", ["frame_B", "mode", "lossless Mpps (1 core)", "lossless Gb/s", "first lossy Mpps",
-                              "10/10 confirm lossless", "max confirm loss", "TasQueue cycles/pkt",
-                              "N3 RX cycles/pkt"], T,
-              "B4 — Lossless capacity per core without the policer (R1-M3c, M3e)",
-              "Slice policer and MBR at 100 Gb/s; one BESS worker. Loss tolerance 1e-5; doubling + binary "
-              "search (5 s steps), then 10 confirmation runs. 78 B = minimum GTP-U frame of this workload.")
-    if plt and T:
-        fig, ax = plt.subplots(figsize=(4.2, 2.6))
-        sizes = sorted({t[0] for t in T})
-        modes = [m for m in MODES if any(t[1] == m for t in T)]
-        w = 0.8 / max(1, len(modes))
-        for i, m in enumerate(modes):
-            ax.bar([j + (i - (len(modes) - 1) / 2) * w for j in range(len(sizes))],
-                   [next((float(t[2]) for t in T if t[0] == s and t[1] == m), 0) for s in sizes], w,
-                   color=MODE_COLORS.get(m), label=m)
-        ax.set_xticks(range(len(sizes)), [f"{s} B" for s in sizes])
-        ax.set_ylabel("lossless Mpps per core")
-        ax.legend(frameon=False, fontsize=7, ncol=2)
-        savefig(plt, fig, out, "B4_capacity")
+                              "TRex limit Mpps", "RunTask share of worker cycles, idle_%",
+                              "RunTask share at lossless rate_%", "TasQueue cycles/pkt"], T,
+              "B4 — Lossless capacity per core without the policer, and RunTask CPU share (R1-M3c, M3e)",
+              "Grid of rates, 2 trials × 6 s; lossless = loss ≤ 1e-4 in every trial and TRex sent ≥ 98 % of the "
+              "request; capacity = highest rate below which all grid rates are lossless. 'TRex limit' marks rates "
+              "the generator could not reach (capacity then is a lower bound). RunTask share = cycles of the "
+              "tasQueue task over all task cycles of the single BESS worker (busy-polling).")
+    steps = cdir / "B4_capacity_steps.csv"
+    if plt and steps.exists():
+        S = list(csv.DictReader(open(steps)))
+        sizes = sorted({int(x["frame_bytes"]) for x in S})
+        fig, axs = plt.subplots(1, len(sizes), figsize=(2.6 * len(sizes), 2.4), sharey=True)
+        axs = axs if len(sizes) > 1 else [axs]
+        for ax, fb in zip(axs, sizes):
+            for m in MODES:
+                pts = defaultdict(list)
+                for x in S:
+                    if int(x["frame_bytes"]) == fb and x["mode"] == m:
+                        pts[float(x["achieved_mpps"])].append(max(float(x["loss"]), 1e-7))
+                if pts:
+                    xs = sorted(pts)
+                    ax.plot(xs, [max(pts[k]) for k in xs], marker="o", ms=3, label=m, color=MODE_COLORS.get(m))
+            ax.set_yscale("log")
+            ax.axhline(1e-4, ls=":", color="k", lw=0.8)
+            ax.set_title(f"{fb} B", fontsize=8)
+            ax.set_xlabel("achieved Mpps")
+        axs[0].set_ylabel("loss")
+        axs[0].legend(frameon=False, fontsize=6)
+        savefig(plt, fig, out, "B4_capacity_loss_vs_rate")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("campaign", type=Path)
+    ap.add_argument("campaign", type=Path, nargs="+",
+                    help="campaign dir(s), oldest first; a block is read from the last dir that has it")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--no-figures", action="store_true")
     a = ap.parse_args()
-    cdir = a.campaign.resolve()
-    out = Out((a.out or cdir / "analysis").resolve())
+    CAMPAIGNS.extend(c.resolve() for c in a.campaign)
+    cdir = CAMPAIGNS[0]
+    out = Out((a.out or CAMPAIGNS[-1] / "analysis").resolve())
     plt = None if a.no_figures else plt_or_none()
     if plt is None and not a.no_figures:
         print("matplotlib not available: tables only", file=sys.stderr)
     state = load_json(cdir / "state.json") or {}
-    out.text(f"Campaign `{cdir.name}` — completed {len(state.get('completed', []))}/{state.get('planned', '?')}, "
+    out.text(f"Campaigns {', '.join('`' + c.name + '`' for c in CAMPAIGNS)} — first one: completed {len(state.get('completed', []))}/{state.get('planned', '?')}, "
              f"failed {len(state.get('failed', {}))}, git {state.get('git', '?')[:10]}")
-    for fn in (block_b1, block_b2, block_b3, block_b5, block_b7, block_b6, block_b4):
+    b7b = lambda c, o, p: block_b7(c, o, p, "B7b_best_effort_nopol",
+                                   "B7b — Best effort above the residual-window capacity, no policer (R1-m14)")
+    b7b.__name__ = "block_b7b"
+    for fn in (block_b1, block_b2, block_b3, block_b5, block_b7, b7b, block_b6, block_b4):
         try:
             fn(cdir, out, plt)
             print("ok", fn.__name__)

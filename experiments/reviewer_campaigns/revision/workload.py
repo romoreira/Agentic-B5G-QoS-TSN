@@ -9,13 +9,10 @@ SPEC keys
                frame_bytes, on_ms, off_ms, poisson_sources, seed}
   duration_s                                   background duration
   sync: {sessions: [..], pps, total, cycle_us, arrival_phase_us: {sid: us},
-         uplink_delay_us, start_latency_us,
-         pdv: {dist: none|uniform|normal|exponential, ...}, seed}
-        Synchronized talker: probe times are precomputed as
-        t_i = t0 + i/pps + phase + pdv_i, written to a pcap and replayed
-        with push_remote; the call is timed on CLOCK_REALTIME (PTP) so the
-        first packet lands at the requested phase. The realised phase is
-        measured afterwards from the TX capture; nothing assumes it.
+         start_latency_us, substreams, pdv: {dist: none|uniform|normal|exponential, ...}, seed}
+        Synchronized talker as M sub-streams per session (see sync_streams);
+        started on a CLOCK_REALTIME (PTP) cycle boundary. The realised
+        arrival phase is measured at TasQueue (q_i); nothing assumes it.
 
 Probe IDs: trex_probe.py layout. Background: inner UDP dport 9001 (not a
 probe; TasQueue counts it as untagged). The TX capture keeps probes only.
@@ -143,41 +140,54 @@ def pdv_sampler(pdv, rng):
     raise ValueError(f"unknown pdv dist {dist}")
 
 
-def write_sync_pcap(spec, path):
-    """Precompute probe send times; returns (plan, offsets) and writes pcap."""
+def sync_streams(spec):
+    """Synchronized talker as ordinary TRex streams (no pcap replay: TRex push
+    mode does not honour sub-millisecond gaps on the wire).
+
+    Each session is split into M sub-streams; sub-stream j sends every M
+    periods, starting at isg_j, and carries one PDV draw d_j from the declared
+    distribution (M draws per session and run). Target arrival phase at the
+    UPF of a packet of sub-stream j: arrival_phase(s) - pdv_mean + d_j.
+    The run starts on a cycle boundary of CLOCK_REALTIME (wait_for_phase);
+    start_latency_us is the calibrated delay from that call to the arrival
+    at TasQueue, measured on q_i (UPF clock), not on TRex TX timestamps.
+    """
     sy = spec["sync"]
     rng = random.Random(int(sy.get("seed", 0)))
     draw = pdv_sampler(sy.get("pdv"), rng)
+    pdv_mean = float((sy.get("pdv") or {}).get("mean_us", 0)) if (sy.get("pdv") or {}).get("dist", "none") != "none" else 0.0
     cycle = float(sy.get("cycle_us", 1000))
-    period = 1e6 / float(sy["pps"])
+    pps = float(sy["pps"])
+    period = 1e6 / pps
     total = int(sy["total"])
-    ul = float(sy.get("uplink_delay_us", 0))
-    events, plan = [], []
+    m = int(sy.get("substreams", 50))
+    if m > probe.MAX_PHASE_STREAMS or total % m:
+        raise ValueError("substreams must be <= 64 and divide total")
+    lat = float(sy.get("start_latency_us", 0))
     phases = {int(k): float(v) for k, v in sy["arrival_phase_us"].items()}
-    for sid in [int(s) for s in sy["sessions"]]:
-        frame, off = probe.build_probe_packet(sid, spec["run_tag"],
-                                              sy.get("payload_bytes"),
-                                              sy.get("frame_bytes"))
-        frame = bytearray(bytes(frame))
-        base = probe.probe_id_base(sid, 0)
-        tx_phase = (phases[sid] - ul) % cycle
-        for i in range(total):
-            t = i * period + tx_phase + draw()
-            f = bytearray(frame)
-            struct.pack_into("!I", f, off, base + i)
-            events.append((t, bytes(f)))
-        plan.append({"session": sid, "phase": 0, "probe_id_base": base,
-                     "count": total, "pps": float(sy["pps"]), "isg_us": 0.0,
-                     "tx_phase_us": tx_phase, "arrival_phase_us": phases[sid],
-                     "frame_bytes": len(frame)})
-    events.sort(key=lambda e: e[0])
-    with open(path, "wb") as fh:
-        fh.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
-        for t, f in events:
-            us = int(round(t))  # pcap is microsecond-resolution
-            fh.write(struct.pack("<IIII", us // 1_000_000, us % 1_000_000,
-                                 len(f), len(f)) + f)
-    return plan
+    streams, plan = [], []
+    for sid in [int(x) for x in sy["sessions"]]:
+        pkt, off = probe.build_probe_packet(sid, spec["run_tag"], sy.get("payload_bytes"),
+                                            sy.get("frame_bytes"))
+        for j in range(m):
+            d = draw()
+            target = phases[sid] - pdv_mean + d
+            x = (target - lat - j * period) % cycle
+            isg = j * period + x
+            base = probe.probe_id_base(sid, j)
+            vm = api.STLScVmRaw([
+                api.STLVmFlowVar(name="probe_id", min_value=base,
+                                 max_value=base + probe.ID_STREAM_RANGE - 1, size=4, op="inc", step=1),
+                api.STLVmWrFlowVar(fv_name="probe_id", pkt_offset=off),
+            ])
+            streams.append(STLStream(name=f"sync_s{sid}_j{j}", packet=STLPktBuilder(pkt=pkt, vm=vm),
+                                     mode=api.STLTXSingleBurst(total_pkts=total // m, pps=pps / m),
+                                     isg=isg))
+            plan.append({"session": sid, "phase": j, "probe_id_base": base, "count": total // m,
+                         "pps": pps / m, "isg_us": isg, "pdv_us": d, "arrival_phase_us": target % cycle,
+                         "nominal_arrival_phase_us": phases[sid], "sub_period_us": m * period,
+                         "frame_bytes": len(bytes(pkt))})
+    return streams, plan
 
 
 def wait_for_phase(cycle_us, call_phase_us):
@@ -206,11 +216,9 @@ def main():
     meta = {"name": name, "run_tag": spec["run_tag"], "spec": spec,
             "id_session_shift": probe.ID_SESSION_SHIFT,
             "server_capture": f"tmp/{name}.pcapng"}
-    sync_pcap = None
-    if spec.get("sync"):
-        sync_pcap = f"/tmp/{name}_sync.pcap"
-        plan = write_sync_pcap(spec, sync_pcap)
-        streams = []
+    sync = bool(spec.get("sync"))
+    if sync:
+        streams, plan = sync_streams(spec)
     else:
         streams, plan = probe_streams(spec)
     bg, bg_detail = background_streams(spec.get("background"), duration)
@@ -220,7 +228,7 @@ def main():
         bg += s2
         if d2:
             bg_detail.append(d2)
-    if sync_pcap and bg:
+    if sync and bg:
         raise ValueError("sync talker cannot be combined with background streams")
     meta["streams"] = plan
     meta["background"] = bg_detail
@@ -236,15 +244,13 @@ def main():
                                    mode="fixed", endpoint=f"file:///tmp/{name}.pcapng",
                                    bpf_filter=PROBE_BPF)
         client.clear_stats(ports=[0])
-        if sync_pcap:
+        if sync:
             sy = spec["sync"]
-            call_phase = (min(p["tx_phase_us"] for p in plan)
-                          - float(sy.get("start_latency_us", 0)))
-            t_call = wait_for_phase(float(sy.get("cycle_us", 1000)), call_phase)
+            client.add_streams(streams, ports=[0])
+            t_call = wait_for_phase(float(sy.get("cycle_us", 1000)), 0.0)
+            client.start(ports=[0], force=True)
             meta["sync_call_realtime_ns"] = t_call
             meta["tx_start_realtime_ns"] = time.time_ns()
-            client.push_remote(sync_pcap, ports=[0], ipg_usec=None, speedup=1.0,
-                               count=1, force=True)
             client.wait_on_traffic(ports=[0])
         else:
             if streams:

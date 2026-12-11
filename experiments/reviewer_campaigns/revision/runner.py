@@ -210,17 +210,19 @@ PREFLIGHT_PICK = {
     "B5_sync_pdv": [("sigma50", "tas")],
     "B7_best_effort": [("be500", "tas")],
     "B6_stock": [("E1", "stock"), ("K32_rho1.05", "stock")],
+    "B7b_best_effort_nopol": [("be4000", "tas")],
 }
 
 
 def cmd_preflight(args):
     """One short run per block, through every deploy profile."""
     campaign = json.loads((HERE / "campaign.json").read_text())
-    items, picked = expand(campaign, reps=1), []
+    blocks = set(args.blocks.split(",")) if getattr(args, "blocks", None) else None
+    items, picked = expand(campaign, blocks=blocks, reps=1), []
     for c in items:
         if c["kind"] == "capacity":
             if c["mode"] == "tas" and int(c["frame_bytes"]) == 512:
-                c["capacity"] = {**c["capacity"], "step_s": 3, "refinements": 1, "confirm": 1, "max_mpps": 4}
+                c["capacity"] = {**c["capacity"], "step_s": 3, "trials": 1, "rates_mpps": [0.01, 0.5]}
                 picked.append(c)
         elif (c["point"], c["mode"]) in PREFLIGHT_PICK.get(c["block"], []):
             picked.append(c)
@@ -484,6 +486,12 @@ def counter_delta(before, after):
             d["tcs"][n] = {"cycles": dc, "packets": dp, "count": v["count"] - b["count"],
                            "cycles_per_packet": dc / dp if dp else None,
                            "seconds": v["timestamp"] - b["timestamp"]}
+    d["qos_gates"] = {}
+    for mod, gates in after.get("qos_gates", {}).items():
+        bg = before.get("qos_gates", {}).get(mod, {})
+        dd = {g: v - bg.get(g, 0) for g, v in gates.items() if v - bg.get(g, 0)}
+        if dd:
+            d["qos_gates"][mod] = dd
     ta, tb = after.get("tas_status"), before.get("tas_status")
     if ta and tb:
         d["tas"] = {k: int(ta[k]) - int(tb.get(k, 0)) for k in ta
@@ -600,6 +608,8 @@ def append_rows(cdir, cfg, rdir, summary):
             "background_received_est": summary["background_received_est"],
             "upf_sink_drops": sum(summary["upf_delta"]["sinks"].values()),
             "upf_sinks_nonzero": json.dumps(summary["upf_delta"]["sinks"], sort_keys=True),
+            "qos_gates_nonzero": json.dumps(summary["upf_delta"].get("qos_gates", {}), sort_keys=True),
+            "slice_meter_red": summary["upf_delta"].get("qos_gates", {}).get("sliceMeter", {}).get("3", 0),
             "tas_queue_full_drops": summary["upf_delta"].get("tas", {}).get("queue_full_drops", ""),
             "tas_late_drops": summary["upf_delta"].get("tas", {}).get("late_drops", ""),
             "return_rx_discards": summary["return_nic_delta"].get("rx_discards_phy", ""),
@@ -619,7 +629,7 @@ def append_rows(cdir, cfg, rdir, summary):
 def build_sync_spec(cfg, state, name, rdir, run_tag, calib=None):
     sched = make_schedule(cfg)
     sy = cfg["sync"]
-    cal = calib or state["calibration"].get(cfg["block"]) or {"start_latency_us": 0.0, "uplink_delay_us": 0.0}
+    cal = calib or state["calibration"].get(cfg["block"]) or {"start_latency_us": 0.0}
     sigma = float(sy.get("pdv_sigma_us", 0))
     pdv = {"dist": "none"} if sigma == 0 else {"dist": "normal", "mean_us": 3 * sigma, "sigma_us": sigma}
     phases = {str(c["qfi"]): c["window_start_ns"] / 1000 + float(sy.get("target_offset_us", 20))
@@ -627,14 +637,31 @@ def build_sync_spec(cfg, state, name, rdir, run_tag, calib=None):
     return {"name": name, "run_tag": run_tag, "meta_out": str(rdir / "meta.json"),
             "topology": ENV["topology"],
             "sync": {"sessions": list(range(1, int(cfg["k"]) + 1)), "pps": sy["pps"], "total": sy["total"],
+                     "substreams": int(sy.get("substreams", 50)),
                      "cycle_us": sched["hyperperiod_ns"] / 1000, "arrival_phase_us": phases,
-                     "uplink_delay_us": cal["uplink_delay_us"] + (3 * sigma if sigma else 0),
                      "start_latency_us": cal["start_latency_us"], "pdv": pdv, "seed": cfg.get("seed", 0)}}
 
 
-def calibrate_sync(cdir, state, block, cfg):
-    """sigma=0, zero offsets: measure start latency and uplink delay (median)."""
-    log(cdir, f"calibrating synchronized talker for {block}")
+def _sync_offsets(lib, meta, recs, run_tag):
+    """Per packet: q_i - planned arrival (ns), planned = t_call + isg + k*sub_period."""
+    q = {r["probe_id"]: r["q_ns"] for r in recs
+         if r["flags"] & lib.FLAG_PROBE_VALID and r["run_tag"] == run_tag}
+    t_call = meta["sync_call_realtime_ns"]
+    out = []
+    for st in meta["streams"]:
+        for k in range(st["count"]):
+            pid = st["probe_id_base"] + k
+            if pid in q:
+                planned = t_call + (st["isg_us"] + k * st["sub_period_us"]) * 1000
+                out.append(q[pid] - planned)
+    return out
+
+
+def calibrate_sync(cdir, state, block, cfg, runs=3):
+    """sigma = 0 and zero latency: start latency (call -> arrival at TasQueue),
+    measured on q_i (UPF clock). Three runs give the run-to-run repeatability,
+    which bounds how precisely a talker can be phase-locked to the gate."""
+    log(cdir, f"calibrating synchronized talker for {block} ({runs} runs)")
     c = deep_merge(cfg, {"mode": "passthrough", "sync": {"pdv_sigma_us": 0}, "rep": 0,
                          "id": f"calib__{block}"})
     rdir = Path(cdir) / "calibration" / block
@@ -646,47 +673,48 @@ def calibrate_sync(cdir, state, block, cfg):
     ensure_profile(cdir, state, c["profile"])
     ensure_pfcp(cdir, state, c["k"], c["mbr_kbps"])
     configure(c, rdir)
-    name = f"rvcal_{int(time.time() * 1000)}"
-    spec = build_sync_spec(c, state, name, rdir, 0x0CA1B000,
-                           calib={"start_latency_us": 0.0, "uplink_delay_us": 0.0})
-    upf_ctl("trace_start", {"capacity": c["trace_capacity"]})
-    meta = run_workload(spec, rdir, "calib")
-    upf_ctl("trace_stop")
-    fetch_tx(name, rdir / "tx.pcapng")
-    upf_ctl("trace_dump", {"path": f"/tmp/{name}.bin"})
-    ssh(f"sudo -n docker cp bess:/tmp/{name}.bin /tmp/{name}.bin && sudo -n chown $(id -u):$(id -g) /tmp/{name}.bin")
-    sh(["scp", "-q", "-i", ENV["ssh_key"], "-o", "BatchMode=yes", f"{ENV['upf_host']}:/tmp/{name}.bin", str(rdir / "trace.bin")])
     sys.path.insert(0, str(JOIN.parent))
     import probe_trace_lib as lib
-    tx = {}
-    for ts, f in lib.read_packets(rdir / "tx.pcapng"):
-        p = lib.parse_probe(f)
-        if p and p.run_tag == spec["run_tag"]:
-            tx.setdefault(p.probe_id, ts)
-    _, recs = lib.read_trace(rdir / "trace.bin")
-    q = {r["probe_id"]: r["q_ns"] for r in recs if r["flags"] & lib.FLAG_PROBE_VALID}
-    period = 1e9 / float(spec["sync"]["pps"])
-    shift = meta["id_session_shift"]
-    errs, ul = [], []
-    for st in meta["streams"]:
-        for i in range(st["count"]):
-            pid = st["probe_id_base"] + i
-            if pid in tx:
-                planned = meta["sync_call_realtime_ns"] + i * period + (st["tx_phase_us"] - min(
-                    s["tx_phase_us"] for s in meta["streams"])) * 1000
-                errs.append(tx[pid] - planned)
-                if pid in q:
-                    ul.append(q[pid] - tx[pid])
-    cal = {"start_latency_us": statistics.median(errs) / 1000, "uplink_delay_us": statistics.median(ul) / 1000,
-           "start_latency_iqr_us": (sorted(errs)[3 * len(errs) // 4] - sorted(errs)[len(errs) // 4]) / 1000,
-           "n_tx": len(errs), "n_ul": len(ul), "shift": shift}
+    per_run = []
+    for i in range(runs):
+        sub = rdir / f"run{i}"
+        sub.mkdir()
+        name = f"rvcal_{int(time.time() * 1000)}"
+        tag = 0x0CA1B000 + i
+        spec = build_sync_spec(c, state, name, sub, tag, calib={"start_latency_us": 0.0})
+        upf_ctl("trace_start", {"capacity": c["trace_capacity"]})
+        meta = run_workload(spec, sub, "calib")
+        upf_ctl("trace_stop")
+        fetch_tx(name, sub / "tx.pcapng")
+        upf_ctl("trace_dump", {"path": f"/tmp/{name}.bin"})
+        ssh(f"sudo -n docker cp bess:/tmp/{name}.bin /tmp/{name}.bin && sudo -n chown $(id -u):$(id -g) /tmp/{name}.bin")
+        sh(["scp", "-q", "-i", ENV["ssh_key"], "-o", "BatchMode=yes", f"{ENV['upf_host']}:/tmp/{name}.bin",
+            str(sub / "trace.bin")])
+        _, recs = lib.read_trace(sub / "trace.bin")
+        off = sorted(_sync_offsets(lib, meta, recs, tag))
+        if not off:
+            raise RuntimeError("calibration: no probe reached TasQueue")
+        n = len(off)
+        per_run.append({"median_us": off[n // 2] / 1000, "iqr_us": (off[3 * n // 4] - off[n // 4]) / 1000,
+                        "p1_us": off[n // 100] / 1000, "p99_us": off[(99 * n) // 100] / 1000, "n": n})
+    med = [r["median_us"] for r in per_run]
+    cal = {"start_latency_us": statistics.median(med),
+           "run_to_run_range_us": max(med) - min(med), "per_run": per_run,
+           "method": "median(q_i - planned arrival), q_i from the TasQueue trace (UPF CLOCK_REALTIME)"}
     atomic_json(rdir / "calibration.json", cal)
     state["calibration"][block] = cal
     save_state(cdir, state)
-    log(cdir, f"calibration {block}: {cal}")
+    log(cdir, f"calibration {block}: latency {cal['start_latency_us']:.1f} us, "
+              f"run-to-run range {cal['run_to_run_range_us']:.1f} us, within-run IQR "
+              f"{[round(r['iqr_us'], 1) for r in per_run]}")
 
 
 # ---------------------------------------------------------------------- capacity
+
+def _tc_shares(tcs):
+    tot = sum(v.get("cycles", 0) for v in tcs.values() if isinstance(v, dict))
+    return {n: (v.get("cycles", 0) / tot if tot else None) for n, v in tcs.items() if isinstance(v, dict)}
+
 
 def capacity_step(cdir, state, cfg, rdir, mpps, label):
     fb = int(cfg["frame_bytes"])
@@ -699,21 +727,40 @@ def capacity_step(cdir, state, cfg, rdir, mpps, label):
     before, eth_b = upf_ctl("snapshot"), ethtool_return()
     meta = run_workload(spec, rdir, label)
     time.sleep(1.0)
-    after, eth_a = upf_ctl("snapshot"), ethtool_return()
+    after, eth_a = upf_ctl("snapshot"), ethtool_return()  # raises if BESS is not healthy
     sh(["sudo", "-n", "rm", "-f", str(Path(ENV["trex_scripts"]) / "tmp" / f"{spec['name']}.pcapng"),
         f"/tmp/{spec['name']}.pcapng"], check=False)
     sent = int(meta["trex_port0"]["opackets"] or 0)
     rxd = eth_a.get("rx_packets_phy", 0) - eth_b.get("rx_packets_phy", 0)
-    loss = max(0, sent - rxd) / sent if sent else 1.0
-    res = {"label": label, "mpps_requested": mpps, "sent": sent, "received": rxd, "loss": loss,
-           "duration_s": step, "upf_delta": counter_delta(before, after),
+    delta = counter_delta(before, after)
+    n3 = next((v for k, v in delta["ports"].items() if "enp7s0np0" in k), {})
+    res = {"label": label, "mpps_requested": mpps, "sent": sent, "achieved_mpps": sent / step / 1e6,
+           "received": rxd, "loss": max(0, sent - rxd) / sent if sent else 1.0,
+           "n3_inc_dropped": n3.get("inc_dropped", 0), "duration_s": step, "upf_delta": delta,
+           "tc_cycle_share": _tc_shares(delta["tcs"]),
            "return_nic_delta": {k: eth_a.get(k, 0) - eth_b.get(k, 0) for k in eth_a
                                 if "discard" in k or "out_of_buffer" in k or "rx_packets" in k}}
     atomic_json(rdir / f"{label}.json", res)
+    with open(Path(cdir) / "B4_capacity_steps.csv", "a", newline="") as fh:
+        w = csv.writer(fh)
+        if fh.tell() == 0:
+            w.writerow(["id", "mode", "frame_bytes", "label", "mpps_requested", "achieved_mpps", "sent",
+                        "received", "loss", "n3_inc_dropped", "tasQueue_cycle_share", "tasQueue_cpp",
+                        "n3_rx_cycle_share"])
+        sh_ = res["tc_cycle_share"]
+        tq = delta["tcs"].get("!leaf_tasQueue:0", {})
+        w.writerow([cfg["id"], cfg["mode"], fb, label, mpps, f"{res['achieved_mpps']:.6f}", sent, rxd,
+                    f"{res['loss']:.3e}", res["n3_inc_dropped"],
+                    sh_.get("!leaf_tasQueue:0", ""), tq.get("cycles_per_packet", ""),
+                    next((v for k, v in sh_.items() if "enp7s0np0" in k), "")])
     return res
 
 
 def execute_capacity(cdir, state, cfg):
+    """Rate grid, `trials` runs per rate. A rate is lossless when every trial
+    has loss <= tolerance and TRex really sent >= 98 % of the requested rate.
+    The lossless capacity is the highest rate below which every rate is
+    lossless. Stops after two consecutive rates with loss > 1 %."""
     rdir = Path(cdir) / "runs" / cfg["id"]
     if rdir.exists():
         shutil.rmtree(rdir)
@@ -725,46 +772,52 @@ def execute_capacity(cdir, state, cfg):
     ensure_pfcp(cdir, state, cfg["k"], cfg["mbr_kbps"])
     configure(cfg, rdir)
     cap = cfg["capacity"]
-    tol = float(cap["loss_tolerance"])
-    ok_rate, bad_rate, steps = 0.0, None, []
-    r = float(cap["start_mpps"])
-    while r <= float(cap["max_mpps"]):  # doubling
-        s = capacity_step(cdir, state, cfg, rdir, r, f"search_{len(steps):02d}")
-        steps.append(s)
-        if s["loss"] <= tol:
-            ok_rate, r = r, r * 2
-        else:
-            bad_rate = r
+    tol, trials = float(cap["loss_tolerance"]), int(cap.get("trials", 2))
+    grid, results, bad_streak = [], [], 0
+    lossless, first_lossy, gen_limit = None, None, None
+    still_monotone = True
+    for r in cap["rates_mpps"]:
+        tr = [capacity_step(cdir, state, cfg, rdir, r, f"r{r:g}_t{t}") for t in range(trials)]
+        results += tr
+        gen_ok = all(x["achieved_mpps"] >= 0.98 * r for x in tr)
+        ok = gen_ok and all(x["loss"] <= tol for x in tr)
+        grid.append({"mpps": r, "lossless": ok, "generator_ok": gen_ok,
+                     "loss_max": max(x["loss"] for x in tr),
+                     "achieved_mpps_min": min(x["achieved_mpps"] for x in tr)})
+        if not gen_ok and gen_limit is None:
+            gen_limit = r
+        if ok and still_monotone:
+            lossless = r
+        elif not ok:
+            still_monotone = False
+            first_lossy = first_lossy or r
+        bad_streak = bad_streak + 1 if max(x["loss"] for x in tr) > 0.01 else 0
+        if bad_streak >= 2 or (gen_limit is not None and not ok):
             break
-    if bad_rate is not None:
-        lo, hi = ok_rate, bad_rate
-        for _ in range(int(cap["refinements"])):
-            mid = (lo + hi) / 2
-            s = capacity_step(cdir, state, cfg, rdir, mid, f"search_{len(steps):02d}")
-            steps.append(s)
-            lo, hi = (mid, hi) if s["loss"] <= tol else (lo, mid)
-        ok_rate = lo
-    n_conf = int(cap.get("confirm") or json.loads((Path(cdir) / "campaign.json").read_text())["repetitions"])
-    conf = [capacity_step(cdir, state, cfg, rdir, ok_rate, f"confirm_{i:02d}") for i in range(n_conf)]
-    cpp = [s["upf_delta"]["tcs"] for s in conf]
+    idle = [x for x in results if x["mpps_requested"] == min(cap["rates_mpps"])]
+    at = [x for x in results if lossless is not None and x["mpps_requested"] == lossless]
+    med = lambda xs: statistics.median(xs) if xs else None
+    tq_share = lambda xs: med([x["tc_cycle_share"].get("!leaf_tasQueue:0") for x in xs
+                               if x["tc_cycle_share"].get("!leaf_tasQueue:0") is not None])
     summary = {"id": cfg["id"], "mode": cfg["mode"], "frame_bytes": cfg["frame_bytes"],
-               "lossless_mpps": ok_rate, "first_lossy_mpps": bad_rate,
-               "confirm_losses": [s["loss"] for s in conf],
-               "confirm_all_lossless": all(s["loss"] <= tol for s in conf),
-               "tc_cycles_per_packet": cpp, "steps": [(s["mpps_requested"], s["loss"]) for s in steps]}
+               "lossless_mpps": lossless, "first_lossy_mpps": first_lossy, "generator_limit_mpps": gen_limit,
+               "grid": grid, "tasQueue_cycle_share_idle": tq_share(idle),
+               "tasQueue_cycle_share_at_lossless": tq_share(at),
+               "tasQueue_cpp_at_lossless": med([x["upf_delta"]["tcs"].get("!leaf_tasQueue:0", {}).get("cycles_per_packet")
+                                                for x in at if x["upf_delta"]["tcs"].get("!leaf_tasQueue:0", {}).get("cycles_per_packet")]),
+               "tolerance": tol, "trials": trials}
     atomic_json(rdir / "summary.json", summary)
     path = Path(cdir) / "B4_capacity.csv"
     new = not path.exists()
     with open(path, "a", newline="") as fh:
         w = csv.writer(fh)
         if new:
-            w.writerow(["id", "mode", "frame_bytes", "lossless_mpps", "first_lossy_mpps",
-                        "confirm_all_lossless", "confirm_loss_max", "tasQueue_cpp_median", "port_rx_cpp_median"])
-        tq = [c.get("!leaf_tasQueue:0", {}).get("cycles_per_packet") for c in cpp]
-        px = [v.get("cycles_per_packet") for c in cpp for n, v in c.items() if "enp7s0np0" in n]
-        med = lambda xs: statistics.median([x for x in xs if x]) if any(xs) else ""
-        w.writerow([cfg["id"], cfg["mode"], cfg["frame_bytes"], ok_rate, bad_rate,
-                    summary["confirm_all_lossless"], max(summary["confirm_losses"]), med(tq), med(px)])
+            w.writerow(["id", "mode", "frame_bytes", "lossless_mpps", "first_lossy_mpps", "generator_limit_mpps",
+                        "tasQueue_cycle_share_idle", "tasQueue_cycle_share_at_lossless", "tasQueue_cpp_at_lossless",
+                        "grid"])
+        w.writerow([cfg["id"], cfg["mode"], cfg["frame_bytes"], lossless, first_lossy, gen_limit,
+                    summary["tasQueue_cycle_share_idle"], summary["tasQueue_cycle_share_at_lossless"],
+                    summary["tasQueue_cpp_at_lossless"], json.dumps(grid)])
 
 
 # ------------------------------------------------------------------------ driver
@@ -860,6 +913,7 @@ def main():
     p.add_argument("--reps", type=int, default=None)
     p.set_defaults(fn=cmd_plan)
     p = sub.add_parser("preflight")
+    p.add_argument("--blocks", default=None)
     p.set_defaults(fn=cmd_preflight)
     p = sub.add_parser("run")
     p.add_argument("dir")

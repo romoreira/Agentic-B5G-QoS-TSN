@@ -42,7 +42,7 @@ cmd="${1:-status}"; shift || true
 case "$cmd" in
   preflight)
     preflight_checks
-    dir="$($PY preflight | head -1)"
+    dir="$($PY preflight "$@" | head -1)"
     launch "$dir" ;;
   start)
     preflight_checks

@@ -166,12 +166,32 @@ def main():
                    make_run(c, rid, "B6", "K32", "stock", rep, [1], 300, rng, sched(32, first=125_000), lose=3, deadline=2000))
         with open(c / "B4_capacity.csv", "w", newline="") as fh:
             w = csv.writer(fh)
-            w.writerow(["id", "mode", "frame_bytes", "lossless_mpps", "first_lossy_mpps", "confirm_all_lossless",
-                        "confirm_loss_max", "tasQueue_cpp_median", "port_rx_cpp_median"])
+            w.writerow(["id", "mode", "frame_bytes", "lossless_mpps", "first_lossy_mpps", "generator_limit_mpps",
+                        "tasQueue_cycle_share_idle", "tasQueue_cycle_share_at_lossless", "tasQueue_cpp_at_lossless", "grid"])
             for fb in (78, 512):
                 for m in modes:
-                    w.writerow([f"cap_{m}_{fb}", m, fb, 2.5, 2.6, True, 0.0, 120, 80])
-        p = subprocess.run([sys.executable, str(REV / "analyze_revision.py"), str(c)], capture_output=True, text=True)
+                    w.writerow([f"cap_{m}_{fb}", m, fb, 1.0 if m != "tas" else 0.75, 1.5, "", 0.4, 0.6, 300, "[]"])
+        with open(c / "B4_capacity_steps.csv", "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["id", "mode", "frame_bytes", "label", "mpps_requested", "achieved_mpps", "sent", "received",
+                        "loss", "n3_inc_dropped", "tasQueue_cycle_share", "tasQueue_cpp", "n3_rx_cycle_share"])
+            for fb in (78, 512):
+                for m in modes:
+                    for r in (0.01, 0.5, 1.0, 1.5):
+                        w.writerow([f"cap_{m}_{fb}", m, fb, "x", r, r, 100, 100, 0 if r < 1.5 else 0.02, 0, 0.5, 300, 0.2])
+        c2 = Path(td) / "revision_rerun"
+        (c2 / "runs").mkdir(parents=True)
+        for rep in (1, 2):
+            for m in ("passthrough", "tas"):
+                for pt in ("be1000", "be4000"):
+                    rid = f"{i:04d}__B7b_best_effort_nopol__{pt}__{m}__rep{rep:02d}"; i += 1
+                    off = int(pt[2:]) * 1e6 * 6 / (512 * 8)
+                    append(c2, "B7b_best_effort_nopol", rid, pt, m, rep,
+                           make_run(c2, rid, "B7b", pt, m, rep, [1, 2, 3], 50, rng, sched(4, be=True),
+                                    {"background": {"frame_bytes": 512}}),
+                           int(off), int(off * (1 if m == "passthrough" else 0.5)))
+        p = subprocess.run([sys.executable, str(REV / "analyze_revision.py"), str(c), str(c2), "--out",
+                            str(c / "analysis")], capture_output=True, text=True)
         print(p.stdout[-800:], p.stderr[-2000:])
         ind = [l for l in md_lines(c) if l.startswith("| stock | 3 |")]
         if not ind or "| - |" in ind[0]:
@@ -183,7 +203,7 @@ def main():
         md = (c / "analysis/summary.md").read_text()
         for t in ("B1 — Conformance", "B1 — Packet level", "B2 — Every operating point", "B2 — Inter-arrival",
                   "B3 — Industrial", "ON/OFF", "B5 — Synchronized", "B7 — Best effort", "B6 — Stock",
-                  "B6 — Industrial", "B4 — Lossless"):
+                  "B6 — Industrial", "B4 — Lossless", "B7b — Best effort"):
             if t not in md:
                 print("TEST FAILURE: missing section", t)
                 sys.exit(1)

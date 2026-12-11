@@ -97,7 +97,7 @@ def main():
         if qfis != list(range(1, int(c["k"]) + 1)):
             fail(f"QFIs {qfis} for {c['id']}")
         be = [x for x in s["classes"] if x["best_effort"]]
-        if bool(be) != (c["block"] == "B7_best_effort"):
+        if bool(be) != c["block"].startswith("B7"):
             fail(f"best effort mismatch {c['id']}")
     ind = next(c for c in plan if c["block"] == "B3_industrial")
     s = runner.make_schedule(ind)
@@ -115,30 +115,36 @@ def main():
                 continue
             seen_points.add(key)
             if c["kind"] == "sync":
+                lat = 2300.0
                 spec = runner.build_sync_spec(c, {"calibration": {}}, "t", td, 77,
-                                              calib={"start_latency_us": 40.0, "uplink_delay_us": 285.0})
-                spec["topology"] = "x"
-                plan_s = workload.write_sync_pcap(spec, td / "s.pcap")
+                                              calib={"start_latency_us": lat})
+                streams, plan_s = workload.sync_streams(spec)
                 sched = runner.make_schedule(c)
                 sigma = float(c["sync"]["pdv_sigma_us"])
-                times = {}
-                for ts, f in lib.read_packets(td / "s.pcap"):
-                    p = lib.parse_probe(f)
-                    times[p.probe_id] = ts / 1000.0  # us
-                if len(times) != sum(p["count"] for p in plan_s):
-                    fail("sync pcap probe count")
+                cyc = sched["hyperperiod_ns"] / 1000
+                if sum(p["count"] for p in plan_s) != c["sync"]["total"] * int(c["k"]):
+                    fail("sync probe count")
+                ids = set()
                 for st in plan_s:
-                    win0 = next(x["window_start_ns"] for x in sched["classes"] if x["qfi"] == st["session"]) / 1000
-                    # TX phase + uplink delay + PDV mean must equal window start + 20 us
-                    offs = [(times[st["probe_id_base"] + i] - i * 1e6 / c["sync"]["pps"]) for i in range(st["count"])]
+                    r = range(st["probe_id_base"], st["probe_id_base"] + st["count"])
+                    if ids & set(r):
+                        fail("sync IDs overlap")
+                    ids |= set(r)
+                for sid in range(1, int(c["k"]) + 1):
+                    S = [p for p in plan_s if p["session"] == sid]
+                    win0 = next(x["window_start_ns"] for x in sched["classes"] if x["qfi"] == sid) / 1000
                     tgt = win0 + 20
-                    dev = [((o + 285.0 - tgt + 500) % 1000) - 500 for o in offs]
-                    mean_arr = tgt + statistics.fmean(dev)
-                    if abs(mean_arr - (win0 + 20)) > max(2.0, 0.2 * sigma):
-                        fail(f"sync arrival phase {mean_arr:.1f} vs {win0 + 20} ({c['point']} s{st['session']})")
-                    sd = statistics.pstdev(offs)
-                    if abs(sd - sigma) > max(1.0, 0.1 * sigma):
-                        fail(f"pdv sigma {sd:.1f} vs {sigma}")
+                    # arrival phase of packet k of sub-stream j = (lat + isg + k*sub_period) mod cycle
+                    dev = []
+                    for p in S:
+                        for k in (0, p["count"] - 1):
+                            a = (lat + p["isg_us"] + k * p["sub_period_us"]) % cyc
+                            dev.append(((a - tgt + cyc / 2) % cyc) - cyc / 2)
+                    m, sd = statistics.fmean(dev), statistics.pstdev(dev)
+                    if abs(m) > max(1.0, 0.5 * sigma) or abs(sd - sigma) > max(1.0, 0.45 * sigma):
+                        fail(f"sync phase sid{sid} {c['point']}: mean {m:.1f} sd {sd:.1f} (sigma {sigma})")
+                    if len({round(p["isg_us"] // p["sub_period_us"]) for p in S}) != 1:
+                        fail("sub-stream isg beyond one sub-period")
                 continue
             spec = runner.build_spec(c, "t", td, 99)
             streams, plan_p = workload.probe_streams(spec)
@@ -160,7 +166,7 @@ def main():
             if c["block"] == "B3_industrial":
                 if [p["session"] for p in spec["probes"]] != [1] or spec["background"]["sessions"] != list(range(3, 33)):
                     fail("industrial sessions")
-            if c["block"] == "B7_best_effort" and spec["background"]["sessions"] != [4]:
+            if c["block"].startswith("B7") and spec["background"]["sessions"] != [4]:
                 fail("BE sessions")
         print("workloads OK for", len(seen_points), "distinct points")
         # warm-up spec
@@ -170,7 +176,7 @@ def main():
     est = 0.0
     for c in plan:
         if c["kind"] == "capacity":
-            est += (12 + 10) * (c["capacity"]["step_s"] + 6)
+            est += 0.6 * len(c["capacity"]["rates_mpps"]) * c["capacity"]["trials"] * (c["capacity"]["step_s"] + 12)
         elif c["kind"] == "sync":
             est += c["sync"]["total"] / c["sync"]["pps"] + 22
         else:

@@ -51,11 +51,15 @@ def tas_cmd(b, cmd, arg_type="EmptyArg", arg=None, unsafe=False):
 
 
 def snapshot(b):
-    out = {"realtime_ns": time.time_ns(), "sinks": {}, "ports": {}, "tcs": {}}
+    out = {"realtime_ns": time.time_ns(), "sinks": {}, "ports": {}, "tcs": {}, "qos_gates": {}}
     for m in b.list_modules().modules:
         if m.mclass == "Sink":
             info = b.get_module_info(m.name)
             out["sinks"][m.name] = sum(int(g.pkts) for g in info.igates)
+        elif m.mclass == "Qos":
+            # meter colours: 1 green, 2 yellow, 3 red, 4 fail, 5 status drop, 6 unmetered
+            info = b.get_module_info(m.name)
+            out["qos_gates"][m.name] = {str(g.ogate): int(g.pkts) for g in info.ogates}
     for p in b.list_ports().ports:
         st = b.get_port_stats(p.name)
         out["ports"][p.name] = {
