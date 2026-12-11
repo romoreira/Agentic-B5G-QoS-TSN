@@ -446,7 +446,10 @@ def fetch_tx(name, dest):
 
 
 def start_rx(path):
-    return subprocess.Popen(["sudo", "-n", "tcpdump", "-B", "262144", "-ni", ENV["return_if"], "-Q", "in",
+    # --immediate-mode: deliver each packet at once; with block buffering the
+    # last packets of a run were lost when tcpdump was interrupted.
+    return subprocess.Popen(["sudo", "-n", "tcpdump", "--immediate-mode", "-B", "262144",
+                             "-ni", ENV["return_if"], "-Q", "in",
                              "-j", "adapter_unsynced", "--time-stamp-precision=nano",
                              "-w", str(path), "udp and dst port 9000"],
                             stdout=subprocess.DEVNULL, stderr=open(str(path) + ".stderr", "w"))
