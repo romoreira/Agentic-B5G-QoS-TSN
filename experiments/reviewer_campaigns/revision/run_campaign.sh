@@ -19,7 +19,7 @@ PY="python3 $HERE/runner.py"
 newest() { ls -dt "$RES"/*/ 2>/dev/null | head -1 | sed 's#/$##'; }
 
 preflight_checks() {
-  pgrep -f 't-rex-64' >/dev/null || { echo "TRex server is not running" >&2; exit 1; }
+  pgrep -f '_t-rex-64' >/dev/null || echo "TRex server not running: the runner will start it (--no-watchdog)" >&2
   ssh -i "${SSH_KEY:-$HOME/.ssh/tas_upf_campaign}" -o BatchMode=yes "${UPF_HOST:-ubuntu@10.30.30.1}" true \
     || { echo "SSH to node-upf failed" >&2; exit 1; }
   sudo -n true || { echo "passwordless sudo required" >&2; exit 1; }

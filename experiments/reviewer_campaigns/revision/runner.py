@@ -42,6 +42,8 @@ ENV = {
         "TREX_PYTHON", "/opt/trex-current/automation/trex_control_plane/interactive"),
     "trex_scripts": os.environ.get("TREX_SCRIPTS", str(Path.home() / "trex-ptp-source/scripts")),
     "topology": os.environ.get("FABRIC_TOPOLOGY_CONFIG", str(REPO / "fabric-topology.env")),
+    "rdma_lib": os.environ.get("RDMA_LIB", str(Path.home() / "rdma-core-v55.0/build/lib")),
+    "trex_cfg": os.environ.get("TREX_CFG", "/etc/trex_cfg-n3-dummy.yaml"),
 }
 MODES_TAS = {"passthrough", "drain", "strict", "tas"}
 
@@ -258,9 +260,65 @@ def cmd_plan(args):
 
 # --------------------------------------------------------------------- environment
 
+def trex_up():
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", 4501), timeout=2):
+            return True
+    except OSError:
+        return False
+
+
+def ensure_trex(cdir):
+    """(Re)start the TRex server if it is not answering. No watchdog: a slow
+    capture RPC (file I/O) must not abort the server mid-campaign."""
+    if trex_up():
+        return
+    log(cdir, "TRex server not answering on 4501; (re)starting it with --no-watchdog")
+    sh("sudo -n pkill -f '_t-rex-64' ; sleep 3", check=False)
+    lib, scripts = ENV["rdma_lib"], ENV["trex_scripts"]
+    cmd = (f"cd {shlex.quote(scripts)} && sudo -n setsid nohup env "
+           f"LD_PRELOAD={lib}/libibverbs.so.1:{lib}/libmlx5.so.1 "
+           f"LD_LIBRARY_PATH={lib}:{scripts}/so/x86_64 "
+           f"./t-rex-64 -i --stl --no-ofed-check --no-scapy-server --no-watchdog "
+           f"--cfg {shlex.quote(ENV['trex_cfg'])} >> {Path.home()}/trex-server.log 2>&1 < /dev/null &")
+    sh(cmd, check=False)
+    for _ in range(60):
+        time.sleep(2)
+        if trex_up():
+            time.sleep(5)
+            log(cdir, "TRex server is up")
+            return
+    raise RuntimeError("TRex server did not come up within 120 s")
+
+
+def current_profile():
+    """Profile actually deployed on node-upf, or None if BESS is not healthy."""
+    p = ssh(f"sudo -n docker inspect bess --format '{{{{.Config.Image}}}} {{{{.State.Running}}}}' 2>/dev/null; "
+            f"grep -o '\"n6_bps\": *[0-9]*' {ENV['upf_repo']}/.runtime/upf/config/upf.jsonc 2>/dev/null",
+            check=False, timeout=60).stdout.split()
+    if len(p) < 2 or p[1] != "true":
+        return None
+    image = p[0]
+    n6 = int(p[-1]) if p[-1].isdigit() else 0
+    if "tas-ptp-realtime-v3-trace" in image:
+        return "tas-nopol" if n6 > 1_000_000_000 else "tas"
+    if image.endswith("slice-metrics-mlx5"):
+        return "stock"
+    return None
+
 def ensure_profile(cdir, state, profile):
     if state.get("profile") == profile:
         return
+    if state.get("profile") is None and current_profile() == profile:
+        try:
+            upf_ctl("snapshot", timeout=60)
+            log(cdir, f"UPF already in profile {profile}; no redeploy")
+            state["profile"] = profile
+            save_state(cdir, state)
+            return
+        except Exception:  # noqa: BLE001
+            pass
     log(cdir, f"deploying UPF profile {profile}")
     out = ssh(f"cd {ENV['upf_repo']} && bash upf/deploy-profile.sh {profile}", timeout=900).stdout
     info = json.loads(out.strip().splitlines()[-1])
@@ -401,6 +459,7 @@ def execute_run(cdir, state, cfg):
         shutil.rmtree(rdir)  # incomplete earlier attempt
     rdir.mkdir(parents=True)
     atomic_json(rdir / "config.json", cfg)
+    ensure_trex(cdir)
     ensure_profile(cdir, state, cfg["profile"])
     ensure_pfcp(cdir, state, cfg["k"], cfg["mbr_kbps"])
     configure(cfg, rdir)
@@ -528,6 +587,7 @@ def calibrate_sync(cdir, state, block, cfg):
     if rdir.exists():
         shutil.rmtree(rdir)
     rdir.mkdir(parents=True)
+    ensure_trex(cdir)
     ensure_profile(cdir, state, c["profile"])
     ensure_pfcp(cdir, state, c["k"], c["mbr_kbps"])
     configure(c, rdir)
@@ -604,6 +664,7 @@ def execute_capacity(cdir, state, cfg):
         shutil.rmtree(rdir)
     rdir.mkdir(parents=True)
     atomic_json(rdir / "config.json", cfg)
+    ensure_trex(cdir)
     ensure_profile(cdir, state, cfg["profile"])
     ensure_pfcp(cdir, state, cfg["k"], cfg["mbr_kbps"])
     configure(cfg, rdir)
