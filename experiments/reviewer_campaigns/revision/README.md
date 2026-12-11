@@ -67,3 +67,16 @@ bash $R/run_campaign.sh resume results/revision/<dir>
 On node-upf, `fabric-topology.env` must hold the current slice MACs
 (`cp ~/tas-upf-rebuild-logs/fabric-topology-cern.env fabric-topology.env`).
 Both nodes must be on the same commit.
+
+## Analysis (after the campaign)
+
+```bash
+python3 experiments/reviewer_campaigns/revision/analyze_revision.py results/revision/<campaign>
+# -> results/revision/<campaign>/analysis/{summary.md, tables/*.csv|.tex, figures/*.pdf|.png}
+```
+
+`summary.md` holds one compact section per block, with the reviewer items
+that each section answers. Only valid runs are used. Intervals are 95 %
+Student t over repetitions. The paired tests are exact Wilcoxon, TAS against
+each baseline, paired on the same seed. `tests/test_analyze_synthetic.py`
+exercises the script on a synthetic campaign.
