@@ -205,7 +205,7 @@ def expand(campaign, blocks=None, reps=None):
 
 PREFLIGHT_PICK = {
     "B1_conformance": [("E1", "tas")],
-    "B2_operating_points": [("rho1.05", "tas"), ("K63", "tas")],
+    "B2_operating_points": [("rho1.05", "tas"), ("K63", "tas"), ("size128", "tas"), ("rho0.5", "strict")],
     "B3_industrial": [("K32_rho1.05", "tas")],
     "B5_sync_pdv": [("sigma50", "tas")],
     "B7_best_effort": [("be500", "tas")],
@@ -290,6 +290,40 @@ def ensure_trex(cdir):
             log(cdir, "TRex server is up")
             return
     raise RuntimeError("TRex server did not come up within 120 s")
+
+
+_RX_READY = False
+
+
+def ensure_rx_path(cdir):
+    """Receiver hygiene on node-ue (RETURN NIC):
+    - background traffic (inner UDP dport 9001) is dropped by an ntuple rule
+      in NIC hardware, so it never fills the kernel RX ring; rx_packets_phy
+      still counts it (used for background throughput);
+    - RX ring at its maximum.
+    Probes (dport 9000) are the only packets that reach the kernel/tcpdump."""
+    global _RX_READY
+    if _RX_READY:
+        return
+    i = ENV["return_if"]
+    rings = sh(["sudo", "-n", "ethtool", "-g", i], check=False).stdout
+    mx = None
+    for line in rings.splitlines():
+        if line.strip().startswith("RX:") and mx is None:
+            mx = line.split()[-1]
+    if mx and mx.isdigit():
+        sh(["sudo", "-n", "ethtool", "-G", i, "rx", mx], check=False)
+    sh(["sudo", "-n", "ethtool", "-K", i, "ntuple", "on"], check=False)
+    rules = sh(["sudo", "-n", "ethtool", "-n", i], check=False).stdout
+    if "Dest port: 9001" not in rules:
+        sh(["sudo", "-n", "ethtool", "-N", i, "flow-type", "udp4", "dst-port", "9001", "action", "-1"])
+        rules = sh(["sudo", "-n", "ethtool", "-n", i]).stdout
+    if "Dest port: 9001" not in rules:
+        raise RuntimeError("could not install the RETURN ntuple drop rule for dport 9001")
+    (Path(cdir) / "rx_path.txt").write_text(
+        sh(["sudo", "-n", "ethtool", "-g", i], check=False).stdout + "\n" + rules)
+    log(cdir, f"RX path ready on {i}: ring rx={mx}, background dport 9001 dropped in NIC")
+    _RX_READY = True
 
 
 def current_profile():
@@ -412,7 +446,7 @@ def fetch_tx(name, dest):
 
 
 def start_rx(path):
-    return subprocess.Popen(["sudo", "-n", "tcpdump", "-ni", ENV["return_if"], "-Q", "in",
+    return subprocess.Popen(["sudo", "-n", "tcpdump", "-B", "262144", "-ni", ENV["return_if"], "-Q", "in",
                              "-j", "adapter_unsynced", "--time-stamp-precision=nano",
                              "-w", str(path), "udp and dst port 9000"],
                             stdout=subprocess.DEVNULL, stderr=open(str(path) + ".stderr", "w"))
@@ -460,6 +494,7 @@ def execute_run(cdir, state, cfg):
     rdir.mkdir(parents=True)
     atomic_json(rdir / "config.json", cfg)
     ensure_trex(cdir)
+    ensure_rx_path(cdir)
     ensure_profile(cdir, state, cfg["profile"])
     ensure_pfcp(cdir, state, cfg["k"], cfg["mbr_kbps"])
     configure(cfg, rdir)
@@ -520,10 +555,19 @@ def execute_run(cdir, state, cfg):
     eth = {k: eth_a.get(k, 0) - eth_b.get(k, 0) for k in eth_a
            if any(s in k for s in ("rx_packets", "rx_bytes", "discard", "drop", "out_of_buffer", "missed"))}
     probes_rx = val["rx"]["probes"]
+    kdrop = 0
+    for line in tcpdump_err.splitlines():
+        if "dropped by kernel" in line:
+            kdrop = int(line.split()[0])
+    receiver = {"rx_out_of_buffer": eth.get("rx_out_of_buffer", 0),
+                "rx_discards_phy": eth.get("rx_discards_phy", 0),
+                "tcpdump_kernel_drops": kdrop}
+    receiver_clean = all(v == 0 for v in receiver.values())
     summary = {
+        "receiver": receiver, "receiver_clean": receiver_clean,
         "id": cfg["id"], "block": cfg["block"], "point": cfg["point"], "mode": cfg["mode"],
         "rep": cfg.get("rep"), "seed": cfg.get("seed"), "profile": cfg["profile"],
-        "valid": bool(val["pass"]), "checks": val["checks"],
+        "valid": bool(val["pass"]) and receiver_clean, "checks": val["checks"],
         "loss_accounting": val["loss_accounting"],
         "tcpdump": tcpdump_err.splitlines()[-3:],
         "trex_port0": meta.get("trex_port0"),
@@ -537,6 +581,8 @@ def execute_run(cdir, state, cfg):
     append_rows(cdir, cfg, rdir, summary)
     if not val["pass"]:
         raise RuntimeError(f"integrity checks failed: {[k for k, v in val['checks'].items() if not v]}")
+    if not receiver_clean:
+        raise RuntimeError(f"receiver dropped packets (measurement artefact, run invalid): {receiver}")
 
 
 def append_rows(cdir, cfg, rdir, summary):
@@ -550,7 +596,9 @@ def append_rows(cdir, cfg, rdir, summary):
             "upf_sinks_nonzero": json.dumps(summary["upf_delta"]["sinks"], sort_keys=True),
             "tas_queue_full_drops": summary["upf_delta"].get("tas", {}).get("queue_full_drops", ""),
             "tas_late_drops": summary["upf_delta"].get("tas", {}).get("late_drops", ""),
-            "return_rx_discards": summary["return_nic_delta"].get("rx_discards_phy", "")}
+            "return_rx_discards": summary["return_nic_delta"].get("rx_discards_phy", ""),
+            "rx_out_of_buffer": summary["receiver"]["rx_out_of_buffer"],
+            "tcpdump_kernel_drops": summary["receiver"]["tcpdump_kernel_drops"]}
     out = [{**base, **r} for r in rows] or [base]
     new = not path.exists()
     with open(path, "a", newline="") as fh:
@@ -588,6 +636,7 @@ def calibrate_sync(cdir, state, block, cfg):
         shutil.rmtree(rdir)
     rdir.mkdir(parents=True)
     ensure_trex(cdir)
+    ensure_rx_path(cdir)
     ensure_profile(cdir, state, c["profile"])
     ensure_pfcp(cdir, state, c["k"], c["mbr_kbps"])
     configure(c, rdir)
@@ -665,6 +714,7 @@ def execute_capacity(cdir, state, cfg):
     rdir.mkdir(parents=True)
     atomic_json(rdir / "config.json", cfg)
     ensure_trex(cdir)
+    ensure_rx_path(cdir)
     ensure_profile(cdir, state, cfg["profile"])
     ensure_pfcp(cdir, state, cfg["k"], cfg["mbr_kbps"])
     configure(cfg, rdir)
