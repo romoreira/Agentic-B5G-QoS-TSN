@@ -711,55 +711,124 @@ def block_b6(cdir, out, plt):
                   "B6 — Industrial case: stock UPF vs TAS-UPF modes (ED-3, R1-m6)")
 
 
+B4_LOSS_TOL = 1e-3
+
+
+def _b4_run_json(cdir, mode, fb, label):
+    for pat in (f"runs/*B4_capacity*{mode}*{fb}B/{label}.json", f"runs/*{mode}*{fb}*/{label}.json"):
+        g = sorted(cdir.glob(pat))
+        if g:
+            try:
+                return json.load(open(g[0]))
+            except (OSError, ValueError):
+                return None
+    return None
+
+
 def block_b4(cdir, out, plt):
+    """Capacity from the rate grid. The knee is the highest grid rate up to which
+    every trial of every rate has loss <= B4_LOSS_TOL (default 1e-3) and TRex sent
+    >= 98 % of the request. Losses below the knee are reported as a floor (they do
+    not grow with rate: sporadic N3 RX drops and worker-stall late drops). Losses
+    at and above the knee are split by cause from the per-step run JSON."""
     cdir = block_dir("B4_capacity", cdir)
-    p = cdir / "B4_capacity.csv"
-    if not p.exists():
-        return
-    rows = list({r["id"]: r for r in csv.DictReader(open(p))}.values())
-    if "grid" not in rows[0]:
-        out.text("**B4: old-format capacity results (binary search) — superseded, not reported.**")
-        return
-    T = []
-    for r in sorted(rows, key=lambda r: (int(r["frame_bytes"]), MODES.index(r["mode"]))):
-        mpps = f(r["lossless_mpps"])
-        fb = int(r["frame_bytes"])
-        sh_i, sh_l = f(r["tasQueue_cycle_share_idle"]), f(r["tasQueue_cycle_share_at_lossless"])
-        T.append([fb, r["mode"], fmt(mpps, d=2) if mpps is not None else "< grid min",
-                  fmt(mpps * fb * 8 / 1e3, d=2) if mpps else "-", r["first_lossy_mpps"] or "-",
-                  r["generator_limit_mpps"] or "-",
-                  fmt(100 * sh_i, d=1) if sh_i is not None else "-",
-                  fmt(100 * sh_l, d=1) if sh_l is not None else "-",
-                  fmt(f(r["tasQueue_cpp_at_lossless"]), d=0)])
-    out.table("B4_capacity", ["frame_B", "mode", "lossless Mpps (1 core)", "lossless Gb/s", "first lossy Mpps",
-                              "TRex limit Mpps", "RunTask share of worker cycles, idle_%",
-                              "RunTask share at lossless rate_%", "TasQueue cycles/pkt"], T,
-              "B4 — Lossless capacity per core without the policer, and RunTask CPU share (R1-M3c, M3e)",
-              "Grid of rates, 2 trials × 6 s; lossless = loss ≤ 1e-4 in every trial and TRex sent ≥ 98 % of the "
-              "request; capacity = highest rate below which all grid rates are lossless. 'TRex limit' marks rates "
-              "the generator could not reach (capacity then is a lower bound). RunTask share = cycles of the "
-              "tasQueue task over all task cycles of the single BESS worker (busy-polling).")
     steps = cdir / "B4_capacity_steps.csv"
-    if plt and steps.exists():
-        S = list(csv.DictReader(open(steps)))
-        sizes = sorted({int(x["frame_bytes"]) for x in S})
-        fig, axs = plt.subplots(1, len(sizes), figsize=(2.6 * len(sizes), 2.4), sharey=True)
-        axs = axs if len(sizes) > 1 else [axs]
-        for ax, fb in zip(axs, sizes):
+    if not steps.exists():
+        return
+    S = list(csv.DictReader(open(steps)))
+    cap = {}
+    if (cdir / "B4_capacity.csv").exists():
+        cap = {(r["mode"], int(r["frame_bytes"])): r for r in csv.DictReader(open(cdir / "B4_capacity.csv"))}
+    groups = defaultdict(lambda: defaultdict(list))
+    for x in S:
+        groups[(int(x["frame_bytes"]), x["mode"])][float(x["mpps_requested"])].append(x)
+    T, C, G = [], [], {}
+    for (fb, m) in sorted(groups, key=lambda k: (k[0], MODES.index(k[1]) if k[1] in MODES else 99)):
+        g = groups[(fb, m)]
+        rates = sorted(g)
+        knee, first_lossy, gen_lim = None, None, None
+        for r in rates:
+            tr = g[r]
+            if any(f(x["achieved_mpps"]) < 0.98 * r for x in tr):
+                gen_lim = gen_lim or r
+                break
+            if max(f(x["loss"]) for x in tr) <= B4_LOSS_TOL:
+                knee = r
+            else:
+                first_lossy = r
+                break
+        below = [f(x["loss"]) for r in rates if knee is not None and r <= knee for x in g[r]]
+        dur = {}
+        cause = {}
+        for r in rates:
+            for x in g[r]:
+                j = _b4_run_json(cdir, m, fb, x["label"]) or {}
+                d = f(j.get("duration_s")) or 6.0
+                dur.setdefault(r, []).append(f(x["received"]) / d / 1e6)
+                t = (j.get("upf_delta") or {}).get("tas", {}) or {}
+                c = cause.setdefault(r, defaultdict(float))
+                c["sent"] += f(x["sent"]) or 0
+                c["lost"] += max(0.0, (f(x["sent"]) or 0) - (f(x["received"]) or 0))
+                c["n3"] += f(x["n3_inc_dropped"]) or 0
+                c["full"] += f(t.get("queue_full_drops")) or 0
+                c["late"] += f(t.get("late_drops")) or 0
+        good = {r: sum(v) / len(v) for r, v in dur.items()}
+        peak_r = max(good, key=good.get)
+        top = rates[-1]
+        collapse = good[top] < 0.1 * good[peak_r]
+        sh_i = f(cap.get((m, fb), {}).get("tasQueue_cycle_share_idle"))
+        sh_k = [f(x.get("tasQueue_cycle_share")) for x in g.get(knee, [])] if knee is not None else []
+        sh_k = [v for v in sh_k if v is not None]
+        T.append([fb, m, fmt(knee, d=2) if knee is not None else "< grid min",
+                  fmt(knee * fb * 8 / 1e3, d=2) if knee else "-",
+                  fmt(first_lossy, d=2) if first_lossy else ("TRex limit" if gen_lim else "none in grid"),
+                  f"{st.median(below):.1e} / {max(below):.1e}" if below else "-",
+                  fmt(good[peak_r], d=2), fmt(good[top], d=3) + (" (collapse)" if collapse else ""),
+                  fmt(100 * sh_i, d=1) if sh_i is not None else "-",
+                  fmt(100 * st.mean(sh_k), d=1) if sh_k else "-"])
+        for r in rates:
+            c = cause[r]
+            if c["lost"] / max(c["sent"], 1) > B4_LOSS_TOL:
+                L = c["lost"] or 1
+                C.append([fb, m, r, f"{c['lost'] / c['sent']:.2e}", fmt(100 * c["n3"] / L, d=1),
+                          fmt(100 * c["full"] / L, d=1), fmt(100 * c["late"] / L, d=1),
+                          fmt(100 * max(0.0, L - c["n3"] - c["full"] - c["late"]) / L, d=1)])
+        G[(fb, m)] = (rates, [good[r] for r in rates], [max(max(f(x["loss"]) for x in g[r]), 1e-7) for r in rates])
+    out.table("B4_capacity", ["frame_B", "mode", "knee Mpps (1 core)", "knee Gb/s", "first lossy Mpps",
+                              "loss floor below knee, median / max", "peak delivered Mpps",
+                              "delivered at top offered rate Mpps", "RunTask share of worker cycles, idle_%",
+                              "RunTask share at knee_%"], T,
+              "B4 — Per-core capacity without the policer, and RunTask CPU share (R1-M3c, M3e)",
+              f"Grid of offered rates, 2 trials × 6 s each. Knee = highest grid rate up to which every trial has "
+              f"loss ≤ {B4_LOSS_TOL:g} and TRex sent ≥ 98 % of the request. The floor below the knee does not grow "
+              f"with rate (sporadic N3 RX drops and worker-stall late drops). 'collapse' = delivered rate at the "
+              f"top offered rate below 10 % of the peak. RunTask share = tasQueue task cycles over all task cycles "
+              f"of the single busy-polling BESS worker.")
+    if C:
+        out.table("B4_loss_causes", ["frame_B", "mode", "offered Mpps", "loss", "N3 RX drop_%",
+                                     "TasQueue queue full_%", "TasQueue late drop_%", "other_%"], C,
+                  f"B4 — Where packets are lost above the knee (rates with loss > {B4_LOSS_TOL:g})",
+                  "Shares of lost packets, summed over trials. N3 RX drop = port inc_dropped on the UPF N3 port; "
+                  "TasQueue counters from the module; other = remainder (pipeline before TasQueue or return path).")
+    if plt and G:
+        sizes = sorted({k[0] for k in G})
+        fig, axs = plt.subplots(2, len(sizes), figsize=(2.6 * len(sizes), 4.2), sharex="col", squeeze=False)
+        for i, fb in enumerate(sizes):
             for m in MODES:
-                pts = defaultdict(list)
-                for x in S:
-                    if int(x["frame_bytes"]) == fb and x["mode"] == m:
-                        pts[float(x["achieved_mpps"])].append(max(float(x["loss"]), 1e-7))
-                if pts:
-                    xs = sorted(pts)
-                    ax.plot(xs, [max(pts[k]) for k in xs], marker="o", ms=3, label=m, color=MODE_COLORS.get(m))
-            ax.set_yscale("log")
-            ax.axhline(1e-4, ls=":", color="k", lw=0.8)
-            ax.set_title(f"{fb} B", fontsize=8)
-            ax.set_xlabel("achieved Mpps")
-        axs[0].set_ylabel("loss")
-        axs[0].legend(frameon=False, fontsize=6)
+                if (fb, m) not in G:
+                    continue
+                xs, gd, ls = G[(fb, m)]
+                axs[0][i].plot(xs, gd, marker="o", ms=3, label=m, color=MODE_COLORS.get(m))
+                axs[1][i].plot(xs, ls, marker="o", ms=3, label=m, color=MODE_COLORS.get(m))
+            lim = max(max(G[k][0]) for k in G if k[0] == fb)
+            axs[0][i].plot([0, lim], [0, lim], ls=":", color="0.5", lw=0.8)
+            axs[0][i].set_title(f"{fb} B", fontsize=8)
+            axs[1][i].set_yscale("log")
+            axs[1][i].axhline(B4_LOSS_TOL, ls=":", color="k", lw=0.8)
+            axs[1][i].set_xlabel("offered Mpps")
+        axs[0][0].set_ylabel("delivered Mpps")
+        axs[1][0].set_ylabel("loss (worst trial)")
+        axs[0][0].legend(frameon=False, fontsize=6)
         savefig(plt, fig, out, "B4_capacity_loss_vs_rate")
 
 
@@ -769,7 +838,11 @@ def main():
                     help="campaign dir(s), oldest first; a block is read from the last dir that has it")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--no-figures", action="store_true")
+    ap.add_argument("--b4-loss-tol", type=float, default=1e-3,
+                    help="B4 knee criterion: max loss per trial (default 1e-3)")
     a = ap.parse_args()
+    global B4_LOSS_TOL
+    B4_LOSS_TOL = a.b4_loss_tol
     CAMPAIGNS.extend(c.resolve() for c in a.campaign)
     cdir = CAMPAIGNS[0]
     out = Out((a.out or CAMPAIGNS[-1] / "analysis").resolve())
