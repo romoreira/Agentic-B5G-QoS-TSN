@@ -21,6 +21,19 @@ Time quantities are named for what they are:
 The three timestamps come from three clocks (UPF realtime, UE realtime,
 RETURN PHC). Cross-clock differences carry their synchronisation error.
 
+Modes:
+  default          validation: every TX probe must reach TasQueue and every
+                   forwarded probe must reach RX (preflight, no loss).
+  --loss-expected  campaign under load: losses are accounted, not failures.
+                   Checks keep only integrity (IDs, duplicates, overflow,
+                   no probe dropped by TasQueue seen at RX, RX subset of TX).
+  --no-trace       stock UPF (no TasQueue): TX and RX only.
+
+per_session.csv gives, per session/QFI: sent, received, C over sent and
+over received, losses by location, TasQueue drops by reason, hold,
+release_to_rx, tx_to_rx, deadline misses, excess latency and RX
+inter-arrival statistics.
+
 Exit status 0 only if every check passes.
 """
 
@@ -69,17 +82,19 @@ def load_capture(path, run_tag, want_encapsulated):
 
 
 def load_windows(snapshot_path):
+    """Return ({qfi: (start, end)}, hyperperiod_ns, phase_offset_ns)."""
     if snapshot_path is None:
-        return {}
+        return {}, 0, 0
     snap = json.loads(Path(snapshot_path).read_text())
-    sched = snap.get("get_schedule", {})
+    sched = snap.get("get_schedule", snap.get("schedule", {})) or {}
     windows = {}
     for c in sched.get("classes", []):
         if c.get("best_effort"):
             continue
         windows[int(c.get("qfi", 0))] = (int(c.get("window_start_ns", 0)),
                                          int(c.get("window_end_ns", 0)))
-    return windows
+    return (windows, int(sched.get("hyperperiod_ns", 0) or 0),
+            int(sched.get("phase_offset_ns", 0) or 0))
 
 
 def summary(values):
@@ -97,11 +112,74 @@ def summary(values):
     }
 
 
+def _pct(values, q):
+    if not values:
+        return ""
+    values = sorted(values)
+    return values[min(len(values) - 1, int(q * len(values)))]
+
+
+def session_table(rows, expected, shift, deadline_us):
+    out = []
+    sessions = sorted({pid >> shift for pid in expected})
+    for s in sessions:
+        R = [r for r in rows if (r["probe_id"] >> shift) == s and r["probe_id"] in expected]
+        sent = sum(r["tx_ns"] != "" for r in R)
+        rxd = [r for r in R if r["rx_ns"] != ""]
+        inw = sum(r["rx_in_window"] == 1 for r in rxd)
+        has_win = any(r["rx_in_window"] != "" for r in rxd)
+        events = Counter(r["event"] for r in R if r["event"] != "")
+        hold = [r["hold_ns"] for r in R if r["hold_ns"] != ""]
+        rel = [r["release_to_rx_ns"] for r in R if r["release_to_rx_ns"] != ""]
+        lat = [r["tx_to_rx_ns"] for r in R if r["tx_to_rx_ns"] != ""]
+        rx_t = sorted(r["rx_ns"] for r in rxd)
+        gaps = [b - a for a, b in zip(rx_t, rx_t[1:])]
+        row = {
+            "session": s,
+            "sent": sent,
+            "received": len(rxd),
+            "lost_end_to_end": sent - len(rxd),
+            "lost_before_tasqueue": sum(r["tx_ns"] != "" and r["event"] == "" for r in R),
+            "C_sent": inw / sent if (sent and has_win) else "",
+            "C_received": inw / len(rxd) if (rxd and has_win) else "",
+        }
+        for ev in ("released", "released_late", "passthrough", "drop_late",
+                   "drop_queue_full", "drop_unknown_class", "drop_no_schedule"):
+            row[f"ev_{ev}"] = events.get(ev, 0)
+        for name, vals in (("hold", hold), ("release_to_rx", rel), ("tx_to_rx", lat)):
+            row[f"{name}_mean_ns"] = statistics.fmean(vals) if vals else ""
+            row[f"{name}_p50_ns"] = _pct(vals, 0.50)
+            row[f"{name}_p99_ns"] = _pct(vals, 0.99)
+            row[f"{name}_max_ns"] = max(vals) if vals else ""
+        if lat:
+            base = min(lat)
+            exc = [v - base for v in lat]
+            row["excess_p99_ns"] = _pct(exc, 0.99)
+            row["excess_max_ns"] = max(exc)
+        else:
+            row["excess_p99_ns"] = row["excess_max_ns"] = ""
+        if deadline_us is not None and sent:
+            d = deadline_us * 1000
+            miss = sum(v > d for v in lat)
+            row["deadline_us"] = deadline_us
+            row["deadline_miss_pct"] = 100.0 * miss / sent
+            row["temporal_failure_pct"] = 100.0 * (miss + sent - len(rxd)) / sent
+        row["rx_gap_mean_ns"] = statistics.fmean(gaps) if gaps else ""
+        row["rx_gap_cv"] = (statistics.pstdev(gaps) / statistics.fmean(gaps)
+                            if len(gaps) > 1 and statistics.fmean(gaps) else "")
+        out.append(row)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tx", type=Path, required=True)
-    ap.add_argument("--trace", type=Path, required=True)
+    ap.add_argument("--trace", type=Path, default=None)
+    ap.add_argument("--no-trace", action="store_true")
+    ap.add_argument("--loss-expected", action="store_true")
+    ap.add_argument("--deadline-us", type=float, default=None,
+                    help="Relative deadline on tx_to_rx for per-session misses")
     ap.add_argument("--rx", type=Path, required=True)
     ap.add_argument("--meta", type=Path, required=True)
     ap.add_argument("--snapshot", type=Path, default=None)
@@ -115,7 +193,7 @@ def main():
     meta = json.loads(args.meta.read_text())
     run_tag = int(meta["run_tag"])
     shift = int(meta.get("id_session_shift", 28))
-    total = int(meta["total_per_session"])
+    total = int(meta.get("total_per_session", 0))
     expected = set()
     if meta.get("streams"):
         for st in meta["streams"]:
@@ -131,7 +209,13 @@ def main():
     if args.rx_offset_ns:
         rx = {k: v + args.rx_offset_ns for k, v in rx.items()}
 
-    header, records = lib.read_trace(args.trace)
+    if args.no_trace:
+        header, records = {"hyperperiod_ns": 0, "phase_offset_ns": 0,
+                           "overflow": 0, "unwritten": 0}, []
+    else:
+        if args.trace is None:
+            ap.error("--trace is required unless --no-trace")
+        header, records = lib.read_trace(args.trace)
     trace = {}
     trace_dup = Counter()
     trace_other_tag = 0
@@ -151,10 +235,12 @@ def main():
                      for r in trace.values())
     forwarded = {k for k, r in trace.items() if r["event"] in lib.FORWARDED_EVENTS}
     dropped = set(trace) - forwarded
+    if args.no_trace:
+        forwarded = set(rx)
 
-    H = header["hyperperiod_ns"] or 1_000_000
-    offset = header["phase_offset_ns"]
-    windows = load_windows(args.snapshot)
+    windows, H_snap, off_snap = load_windows(args.snapshot)
+    H = header["hyperperiod_ns"] or H_snap or 1_000_000
+    offset = header["phase_offset_ns"] if header["hyperperiod_ns"] else off_snap
 
     rows = []
     holds, rel_rx, tx_q = [], [], []
@@ -183,7 +269,7 @@ def main():
         row["hold_ns"] = r - q if r != "" and q != "" else ""
         row["release_to_rx_ns"] = x - r if x != "" and r != "" else ""
         row["tx_to_rx_ns"] = x - t if x != "" and t != "" else ""
-        win = windows.get(rec["class_value"]) if rec else None
+        win = windows.get(rec["class_value"] if rec else qfi)
         if win:
             row["r_in_window"] = int(win[0] <= row["r_phase_ns"] < win[1]) \
                 if row["r_phase_ns"] != "" else ""
@@ -208,7 +294,28 @@ def main():
 
     tx_ids, trace_ids, rx_ids = set(tx), set(trace), set(rx)
     rel_rx_summary = summary(rel_rx)
-    checks = {
+    per_session = session_table(rows, expected, shift, args.deadline_us)
+    with open(args.out / "per_session.csv", "w", newline="") as fh:
+        if per_session:
+            w = csv.DictWriter(fh, fieldnames=list(per_session[0].keys()))
+            w.writeheader()
+            w.writerows(per_session)
+    integrity = {
+        "tx_equals_expected": tx_ids == expected,
+        "no_duplicates": not (tx_stats["duplicate_ids"] or rx_stats["duplicate_ids"]
+                              or trace_dup),
+        "trace_no_overflow": header["overflow"] == 0,
+        "trace_no_unwritten": header["unwritten"] == 0,
+        "trace_no_foreign_run_tag": trace_other_tag == 0,
+        "trace_subset_of_tx": trace_ids <= tx_ids,
+        "rx_subset_of_forwarded": rx_ids <= forwarded,
+        "no_dropped_probe_at_rx": not (dropped & rx_ids),
+    }
+    if args.no_trace:
+        integrity = {k: integrity[k] for k in
+                     ("tx_equals_expected", "no_duplicates")}
+        integrity["rx_subset_of_tx"] = rx_ids <= tx_ids
+    checks = integrity if (args.loss_expected or args.no_trace) else {
         "tx_equals_expected": tx_ids == expected,
         "no_duplicates": not (tx_stats["duplicate_ids"] or rx_stats["duplicate_ids"]
                               or trace_dup),
@@ -259,6 +366,14 @@ def main():
             "hold": summary(holds),
             "release_to_rx": rel_rx_summary,
         },
+        "loss_accounting": {
+            "sent": len(tx_ids),
+            "lost_before_tasqueue": len(tx_ids - trace_ids) if not args.no_trace else None,
+            "dropped_in_tasqueue": len(dropped),
+            "lost_after_tasqueue": len(forwarded - rx_ids) if not args.no_trace else None,
+            "lost_end_to_end": len(tx_ids - rx_ids),
+        },
+        "mode_flags": {"loss_expected": args.loss_expected, "no_trace": args.no_trace},
         "checks": checks,
         "pass": all(checks.values()),
     }

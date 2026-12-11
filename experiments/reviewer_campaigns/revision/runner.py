@@ -1,0 +1,764 @@
+#!/usr/bin/env python3
+"""Revision campaign runner (node-ue). See README.md.
+
+  runner.py preflight            -> dir with one short run per block (all profiles)
+  runner.py plan    [--blocks B1_conformance,...] [--reps N]  -> new campaign dir
+  runner.py run     DIR          execute / resume (use run_campaign.sh for nohup)
+  runner.py status  DIR
+  runner.py one     DIR RUN_ID   execute a single planned run (debug)
+
+Each run directory is immutable once completed: spec, configs, UPF and NIC
+counters before/after, trace, TX/RX captures, join outputs, summary.json.
+"""
+
+import argparse
+import copy
+import csv
+import json
+import os
+import shlex
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+import traceback
+import zlib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+JOIN = REPO / "experiments/reviewer_campaigns/probe_trace/join_probe_trace.py"
+START_SLICES = REPO / "experiments/reviewer_campaigns/paper_v4/start-slices-dynamic.sh"
+UPF_CTL = HERE / "upf_ctl.py"
+WORKLOAD = HERE / "workload.py"
+
+ENV = {
+    "ssh_key": os.environ.get("SSH_KEY", str(Path.home() / ".ssh/tas_upf_campaign")),
+    "upf_host": os.environ.get("UPF_HOST", "ubuntu@10.30.30.1"),
+    "upf_repo": os.environ.get("UPF_REPO", "Agentic-B5G-QoS-TSN"),
+    "return_if": os.environ.get("RETURN_IF", "enp8s0np0"),
+    "trex_python": os.environ.get(
+        "TREX_PYTHON", "/opt/trex-current/automation/trex_control_plane/interactive"),
+    "trex_scripts": os.environ.get("TREX_SCRIPTS", str(Path.home() / "trex-ptp-source/scripts")),
+    "topology": os.environ.get("FABRIC_TOPOLOGY_CONFIG", str(REPO / "fabric-topology.env")),
+}
+MODES_TAS = {"passthrough", "drain", "strict", "tas"}
+
+
+# --------------------------------------------------------------------------- utils
+
+def now_iso():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def atomic_json(path, obj):
+    tmp = Path(str(path) + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2, default=str) + "\n")
+    os.replace(tmp, path)
+
+
+def log(cdir, msg):
+    line = f"[{now_iso()}] {msg}"
+    print(line, flush=True)
+    with open(Path(cdir) / "master.log", "a") as fh:
+        fh.write(line + "\n")
+
+
+def sh(cmd, timeout=600, check=True, input_text=None, env=None):
+    p = subprocess.run(cmd, shell=isinstance(cmd, str), capture_output=True, text=True,
+                       timeout=timeout, input=input_text,
+                       env={**os.environ, **(env or {})})
+    if check and p.returncode != 0:
+        raise RuntimeError(f"command failed ({p.returncode}): {cmd}\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}")
+    return p
+
+
+def ssh(remote, timeout=600, check=True, input_text=None):
+    cmd = ["ssh", "-i", ENV["ssh_key"], "-o", "BatchMode=yes", ENV["upf_host"], remote]
+    return sh(cmd, timeout=timeout, check=check, input_text=input_text)
+
+
+def upf_ctl(op, arg=None, timeout=120):
+    remote = (f"sudo -n docker exec -i bess python3 - {shlex.quote(op)} "
+              f"{shlex.quote(json.dumps(arg or {}))}")
+    out = ssh(remote, timeout=timeout, input_text=UPF_CTL.read_text()).stdout
+    for line in reversed(out.strip().splitlines()):
+        if line.startswith("{"):
+            return json.loads(line)
+    raise RuntimeError(f"upf_ctl {op}: no JSON in output: {out[-500:]}")
+
+
+def ethtool_return():
+    out = sh(["sudo", "-n", "ethtool", "-S", ENV["return_if"]]).stdout
+    res = {}
+    for line in out.splitlines():
+        if ":" in line:
+            k, _, v = line.strip().partition(":")
+            try:
+                res[k.strip()] = int(v.strip())
+            except ValueError:
+                pass
+    return res
+
+
+def deep_merge(a, b):
+    out = copy.deepcopy(a)
+    for k, v in (b or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+# ------------------------------------------------------------------------- schedule
+
+def weighted_slots(total, weights):
+    raw = [total * w / sum(weights) for w in weights]
+    slots = [int(x) for x in raw]
+    for i in sorted(range(len(raw)), key=lambda i: raw[i] - slots[i], reverse=True)[:total - sum(slots)]:
+        slots[i] += 1
+    if min(slots) < 1:
+        raise ValueError("a class got zero slots; increase the hyperperiod")
+    return slots
+
+
+def make_schedule(cfg):
+    k = int(cfg["k"])
+    hp = int(cfg["hyperperiod_us"]) * 1000
+    slot = int(cfg.get("slot_us", 1)) * 1000
+    total = hp // slot
+    sch = cfg.get("schedule", {"type": "equal"})
+    t = sch.get("type", "equal")
+    be_qfi = None
+    if t == "equal":
+        slots = weighted_slots(total, [1] * k)
+    elif t == "first_window":
+        first = int(sch["first_us"]) * 1000 // slot
+        slots = [first] + weighted_slots(total - first, [1] * (k - 1))
+    elif t == "best_effort":
+        res = int(sch["reserved_us"]) * 1000 // slot
+        slots = [res] * (k - 1)
+        be_qfi = k
+    else:
+        raise ValueError(f"unknown schedule type {t}")
+    classes, cursor = [], 0
+    for i, n in enumerate(slots, start=1):
+        classes.append({"class_id": i, "qfi": i, "enabled": True, "best_effort": False,
+                        "window_start_ns": cursor * slot, "window_end_ns": (cursor + n) * slot,
+                        "max_hold_ns": int(cfg["max_hold_us"]) * 1000, "priority": i - 1,
+                        "queue_size": int(cfg["queue_size"])})
+        cursor += n
+    if be_qfi:
+        classes.append({"class_id": be_qfi, "qfi": be_qfi, "enabled": True, "best_effort": True,
+                        "window_start_ns": 0, "window_end_ns": 0,
+                        "max_hold_ns": int(cfg["max_hold_us"]) * 1000, "priority": be_qfi - 1,
+                        "queue_size": int(cfg["queue_size"])})
+    return {"hyperperiod_ns": hp, "slot_ns": slot, "phase_offset_ns": 0,
+            "late_policy": int(cfg.get("late_policy", 0)), "classes": classes}
+
+
+# ----------------------------------------------------------------------------- plan
+
+def expand(campaign, blocks=None, reps=None):
+    reps = reps or int(campaign["repetitions"])
+    items = []
+    by_block = campaign["blocks"]
+    order = campaign["profile_order"]
+    for profile in order:
+        for bname, b in by_block.items():
+            if b["profile"] != profile or (blocks and bname not in blocks):
+                continue
+            for pt in b["points"]:
+                if "ref" in pt:
+                    rb, rl = pt["ref"].split("/")
+                    src = next(p for p in by_block[rb]["points"] if p["label"] == rl)
+                    pt = {**copy.deepcopy(src), "label": pt["label"]}
+                cfg = deep_merge(deep_merge(campaign["defaults"], b.get("common", {})), pt)
+                cfg["block"], cfg["profile"], cfg["point"] = bname, profile, pt["label"]
+                if "capacity" in b:
+                    for fb in b["capacity"]["frame_bytes"]:
+                        for mode in b["modes"]:
+                            c = deep_merge(cfg, {"mode": mode, "capacity": b["capacity"],
+                                                 "frame_bytes": fb, "kind": "capacity"})
+                            items.append(c)
+                    continue
+                for rep in range(1, reps + 1):
+                    modes = list(b["modes"])
+                    r = (rep - 1) % len(modes)
+                    for mode in modes[r:] + modes[:r]:  # rotate order per rep
+                        c = deep_merge(cfg, {"mode": mode, "rep": rep,
+                                             "seed": int(campaign["base_seed"]) + 1000 * rep,
+                                             "kind": "sync" if "sync" in cfg else "run"})
+                        items.append(c)
+    # minimise PFCP churn inside a profile: stable sort by (profile order, K, mbr)
+    prof_idx = {p: i for i, p in enumerate(order)}
+    items.sort(key=lambda c: (prof_idx[c["profile"]], int(c["k"]), int(c["mbr_kbps"])))
+    for i, c in enumerate(items):
+        tag = f"rep{c['rep']:02d}" if "rep" in c else f"{c['frame_bytes']}B"
+        c["id"] = f"{i:04d}__{c['block']}__{c['point']}__{c['mode']}__{tag}"
+    return items
+
+
+PREFLIGHT_PICK = {
+    "B1_conformance": [("E1", "tas")],
+    "B2_operating_points": [("rho1.05", "tas"), ("K63", "tas")],
+    "B3_industrial": [("K32_rho1.05", "tas")],
+    "B5_sync_pdv": [("sigma50", "tas")],
+    "B7_best_effort": [("be500", "tas")],
+    "B6_stock": [("E1", "stock"), ("K32_rho1.05", "stock")],
+}
+
+
+def cmd_preflight(args):
+    """One short run per block, through every deploy profile."""
+    campaign = json.loads((HERE / "campaign.json").read_text())
+    items, picked = expand(campaign, reps=1), []
+    for c in items:
+        if c["kind"] == "capacity":
+            if c["mode"] == "tas" and int(c["frame_bytes"]) == 512:
+                c["capacity"] = {**c["capacity"], "step_s": 3, "refinements": 1, "confirm": 1, "max_mpps": 4}
+                picked.append(c)
+        elif (c["point"], c["mode"]) in PREFLIGHT_PICK.get(c["block"], []):
+            picked.append(c)
+    for i, c in enumerate(picked):
+        c["id"] = f"pf{i:02d}__" + c["id"].split("__", 1)[1]
+    cdir = REPO / "results/revision" / time.strftime("preflight_%Y%m%dT%H%M%SZ", time.gmtime())
+    (cdir / "runs").mkdir(parents=True)
+    shutil.copy(HERE / "campaign.json", cdir / "campaign.json")
+    atomic_json(cdir / "plan.json", picked)
+    atomic_json(cdir / "state.json", {"created": now_iso(), "planned": len(picked), "completed": [],
+                                      "failed": {}, "current": None, "profile": None, "pfcp": None,
+                                      "calibration": {}})
+    print(cdir)
+    for c in picked:
+        print("  ", c["id"])
+
+
+def cmd_plan(args):
+    campaign = json.loads((HERE / "campaign.json").read_text())
+    blocks = set(args.blocks.split(",")) if args.blocks else None
+    items = expand(campaign, blocks, args.reps)
+    cid = time.strftime("revision_%Y%m%dT%H%M%SZ", time.gmtime())
+    cdir = REPO / "results/revision" / cid
+    (cdir / "runs").mkdir(parents=True)
+    shutil.copy(HERE / "campaign.json", cdir / "campaign.json")
+    atomic_json(cdir / "plan.json", items)
+    git = sh(["git", "-C", str(REPO), "rev-parse", "HEAD"], check=False).stdout.strip()
+    atomic_json(cdir / "state.json", {"created": now_iso(), "git": git, "planned": len(items),
+                                      "completed": [], "failed": {}, "current": None,
+                                      "profile": None, "pfcp": None, "calibration": {}})
+    counts = {}
+    for c in items:
+        counts[c["block"]] = counts.get(c["block"], 0) + 1
+    print(cdir)
+    print(json.dumps(counts, indent=1))
+
+
+# --------------------------------------------------------------------- environment
+
+def ensure_profile(cdir, state, profile):
+    if state.get("profile") == profile:
+        return
+    log(cdir, f"deploying UPF profile {profile}")
+    out = ssh(f"cd {ENV['upf_repo']} && bash upf/deploy-profile.sh {profile}", timeout=900).stdout
+    info = json.loads(out.strip().splitlines()[-1])
+    if (profile == "stock") == bool(info["tasqueue"]):
+        raise RuntimeError(f"profile {profile} deployed with tasqueue={info['tasqueue']}")
+    atomic_json(Path(cdir) / f"deploy_{profile}_{int(time.time())}.json", info)
+    state["profile"], state["pfcp"] = profile, None
+    save_state(cdir, state)
+
+
+def ensure_pfcp(cdir, state, k, mbr):
+    want = [int(k), int(mbr)]
+    if state.get("pfcp") == want:
+        return
+    log(cdir, f"recreating PFCP sessions K={k} MBR={mbr} kbps")
+    out = sh(["bash", str(START_SLICES), str(k)], env={"MBR_KBPS": str(mbr)}, timeout=300).stdout
+    if "PFCP pronto" not in out:
+        raise RuntimeError("PFCP recreation did not finish:\n" + out[-1500:])
+    (Path(cdir) / "pfcp_last.log").write_text(out)
+    state["pfcp"] = want
+    save_state(cdir, state)
+
+
+def configure(cfg, rdir):
+    if cfg["profile"] == "stock":
+        return None
+    sched = make_schedule(cfg)
+    atomic_json(rdir / "schedule_requested.json", sched)
+    res = upf_ctl("configure", {"schedule": sched, "mode": cfg["mode"]})
+    atomic_json(rdir / "schedule_actual.json", res)
+    got = sorted(int(c["qfi"]) for c in res["get_schedule"].get("classes", []))
+    if got != sorted(c["qfi"] for c in sched["classes"]):
+        raise RuntimeError(f"schedule QFI mismatch: {got}")
+    return sched
+
+
+# ------------------------------------------------------------------------ workload
+
+def build_spec(cfg, name, rdir, run_tag, warmup=False):
+    k = int(cfg["k"])
+    spec = {"name": name, "run_tag": run_tag, "meta_out": str(rdir / ("warmup_meta.json" if warmup else "meta.json")),
+            "topology": ENV["topology"], "duration_s": float(cfg.get("duration_s", 0))}
+    probes = []
+    if warmup:
+        sess = sorted({int(s) for s in cfg.get("probes_by_session", {})} or range(1, k + 1))
+        for s in sess:
+            probes.append({"session": s, "pps": cfg["warmup"]["pps"], "total": cfg["warmup"]["total"]})
+        spec["probes"], spec["duration_s"] = probes, 0
+        return spec
+    if "probes_by_session" in cfg:
+        for s, p in cfg["probes_by_session"].items():
+            probes.append({"session": int(s), **p})
+    elif "probes" in cfg:
+        for s in range(1, k + 1):
+            probes.append({"session": s, **cfg["probes"]})
+    spec["probes"] = probes
+    bgs = []
+    bg = cfg.get("background")
+    if bg:
+        b = dict(bg)
+        if "sessions" not in b:
+            b["sessions"] = list(range(int(b.pop("sessions_from", 1)), k + 1))
+        if "mbps_total" not in b:
+            b["mbps_total"] = float(b.get("rho", 0)) * 1000.0
+        b["seed"] = cfg.get("seed", 0)
+        bgs.append(b)
+    for j, e in enumerate(cfg.get("extra_background", [])):
+        bgs.append({**e, "seed": cfg.get("seed", 0) + 17 + j})
+    if bgs:
+        spec["background"] = bgs[0]
+        spec["extra_background"] = bgs[1:]
+    return spec
+
+
+def run_workload(spec, rdir, label):
+    spath = rdir / f"{label}_spec.json"
+    atomic_json(spath, spec)
+    p = sh([sys.executable, str(WORKLOAD), str(spath)], timeout=900,
+           env={"PYTHONPATH": ENV["trex_python"]})
+    (rdir / f"{label}_workload.log").write_text(p.stdout + p.stderr)
+    return json.loads(Path(spec["meta_out"]).read_text())
+
+
+def fetch_tx(name, dest):
+    for cand in (Path(ENV["trex_scripts"]) / "tmp" / f"{name}.pcapng", Path("/tmp") / f"{name}.pcapng"):
+        if sh(["sudo", "-n", "test", "-f", str(cand)], check=False).returncode == 0:
+            sh(["sudo", "-n", "mv", str(cand), str(dest)])
+            sh(["sudo", "-n", "chown", f"{os.getuid()}:{os.getgid()}", str(dest)])
+            return
+    raise RuntimeError(f"TRex capture {name}.pcapng not found")
+
+
+def start_rx(path):
+    return subprocess.Popen(["sudo", "-n", "tcpdump", "-ni", ENV["return_if"], "-Q", "in",
+                             "-j", "adapter_unsynced", "--time-stamp-precision=nano",
+                             "-w", str(path), "udp and dst port 9000"],
+                            stdout=subprocess.DEVNULL, stderr=open(str(path) + ".stderr", "w"))
+
+
+def stop_rx(proc, path):
+    sh(["sudo", "-n", "kill", "-INT", str(proc.pid)], check=False)
+    try:
+        proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        sh(["sudo", "-n", "kill", "-9", str(proc.pid)], check=False)
+    sh(["sudo", "-n", "chown", f"{os.getuid()}:{os.getgid()}", str(path)], check=False)
+    return Path(str(path) + ".stderr").read_text().strip()
+
+
+def counter_delta(before, after):
+    d = {"sinks": {}, "ports": {}, "tcs": {}}
+    for n, v in after.get("sinks", {}).items():
+        dv = v - before.get("sinks", {}).get(n, 0)
+        if dv:
+            d["sinks"][n] = dv
+    for n, v in after.get("ports", {}).items():
+        b = before.get("ports", {}).get(n, {})
+        d["ports"][n] = {k: v[k] - b.get(k, 0) for k in v}
+    for n, v in after.get("tcs", {}).items():
+        b = before.get("tcs", {}).get(n, {})
+        if "cycles" in v and "cycles" in b:
+            dc, dp = v["cycles"] - b["cycles"], v["packets"] - b["packets"]
+            d["tcs"][n] = {"cycles": dc, "packets": dp, "count": v["count"] - b["count"],
+                           "cycles_per_packet": dc / dp if dp else None,
+                           "seconds": v["timestamp"] - b["timestamp"]}
+    ta, tb = after.get("tas_status"), before.get("tas_status")
+    if ta and tb:
+        d["tas"] = {k: int(ta[k]) - int(tb.get(k, 0)) for k in ta
+                    if isinstance(ta[k], (int, str)) and str(ta[k]).lstrip("-").isdigit()}
+    return d
+
+
+# --------------------------------------------------------------------------- runs
+
+def execute_run(cdir, state, cfg):
+    rdir = Path(cdir) / "runs" / cfg["id"]
+    if rdir.exists():
+        shutil.rmtree(rdir)  # incomplete earlier attempt
+    rdir.mkdir(parents=True)
+    atomic_json(rdir / "config.json", cfg)
+    ensure_profile(cdir, state, cfg["profile"])
+    ensure_pfcp(cdir, state, cfg["k"], cfg["mbr_kbps"])
+    configure(cfg, rdir)
+    tas = cfg["profile"] != "stock"
+    run_tag = (zlib.crc32(f"{cfg['id']}:{time.time_ns()}".encode()) % (2**31 - 2)) + 1
+    name = f"rv_{int(time.time() * 1000)}"
+
+    # warm-up (discarded): wakes the worker, touches queues and buffers
+    run_workload(build_spec(cfg, name + "_w", rdir, (run_tag ^ 0x55AA55AA) or 1, warmup=True), rdir, "warmup")
+    fetch_tx(name + "_w", rdir / "warmup_tx.pcapng")
+    time.sleep(float(cfg["settle_s"]))
+
+    if cfg["kind"] == "sync":
+        spec = build_sync_spec(cfg, state, name, rdir, run_tag)
+    else:
+        spec = build_spec(cfg, name, rdir, run_tag)
+    before = upf_ctl("snapshot")
+    eth_b = ethtool_return()
+    if tas:
+        upf_ctl("trace_start", {"capacity": cfg["trace_capacity"]})
+    rx = start_rx(rdir / "rx_hw.pcap")
+    time.sleep(1.0)
+    try:
+        meta = run_workload(spec, rdir, "run")
+        time.sleep(1.5)
+    finally:
+        tcpdump_err = stop_rx(rx, rdir / "rx_hw.pcap")
+        if tas:
+            upf_ctl("trace_stop")
+    after = upf_ctl("snapshot")
+    eth_a = ethtool_return()
+    atomic_json(rdir / "upf_before.json", before)
+    atomic_json(rdir / "upf_after.json", after)
+    snap = dict(after)
+    if not tas:  # stock UPF: application windows are the same calendar, used only to score C
+        snap["get_schedule"] = make_schedule(cfg)
+        snap["windows_source"] = "application windows (stock UPF has no gate)"
+    atomic_json(rdir / "snapshot.json", snap)
+    fetch_tx(name, rdir / "tx.pcapng")
+    if tas:
+        inner = f"/tmp/{name}.bin"
+        upf_ctl("trace_dump", {"path": inner})
+        ssh(f"sudo -n docker cp bess:{inner} /tmp/{name}.bin && sudo -n docker exec bess rm -f {inner} "
+            f"&& sudo -n chown $(id -u):$(id -g) /tmp/{name}.bin")
+        sh(["scp", "-q", "-i", ENV["ssh_key"], "-o", "BatchMode=yes",
+            f"{ENV['upf_host']}:/tmp/{name}.bin", str(rdir / "trace.bin")])
+        ssh(f"rm -f /tmp/{name}.bin", check=False)
+    jcmd = [sys.executable, str(JOIN), "--tx", str(rdir / "tx.pcapng"), "--rx", str(rdir / "rx_hw.pcap"),
+            "--meta", str(rdir / "meta.json"), "--snapshot", str(rdir / "snapshot.json"),
+            "--out", str(rdir), "--loss-expected"]
+    jcmd += ["--trace", str(rdir / "trace.bin")] if tas else ["--no-trace"]
+    if cfg.get("deadline_us"):
+        jcmd += ["--deadline-us", str(cfg["deadline_us"])]
+    jp = sh(jcmd, check=False, timeout=900)
+    (rdir / "join.log").write_text(jp.stdout + jp.stderr)
+    val = json.loads((rdir / "validation.json").read_text())
+    delta = counter_delta(before, after)
+    eth = {k: eth_a.get(k, 0) - eth_b.get(k, 0) for k in eth_a
+           if any(s in k for s in ("rx_packets", "rx_bytes", "discard", "drop", "out_of_buffer", "missed"))}
+    probes_rx = val["rx"]["probes"]
+    summary = {
+        "id": cfg["id"], "block": cfg["block"], "point": cfg["point"], "mode": cfg["mode"],
+        "rep": cfg.get("rep"), "seed": cfg.get("seed"), "profile": cfg["profile"],
+        "valid": bool(val["pass"]), "checks": val["checks"],
+        "loss_accounting": val["loss_accounting"],
+        "tcpdump": tcpdump_err.splitlines()[-3:],
+        "trex_port0": meta.get("trex_port0"),
+        "background_sent": meta.get("background_packets_sent"),
+        "return_nic_delta": eth,
+        "background_received_est": (eth.get("rx_packets_phy", 0) - probes_rx) if meta.get("background") else 0,
+        "upf_delta": delta,
+        "timing_ns": val["timing_ns"],
+    }
+    atomic_json(rdir / "summary.json", summary)
+    append_rows(cdir, cfg, rdir, summary)
+    if not val["pass"]:
+        raise RuntimeError(f"integrity checks failed: {[k for k, v in val['checks'].items() if not v]}")
+
+
+def append_rows(cdir, cfg, rdir, summary):
+    path = Path(cdir) / f"{cfg['block']}.csv"
+    rows = list(csv.DictReader(open(rdir / "per_session.csv"))) if (rdir / "per_session.csv").exists() else []
+    base = {"id": cfg["id"], "point": cfg["point"], "mode": cfg["mode"], "rep": cfg.get("rep"),
+            "seed": cfg.get("seed"), "valid": summary["valid"],
+            "background_sent": summary["background_sent"],
+            "background_received_est": summary["background_received_est"],
+            "upf_sink_drops": sum(summary["upf_delta"]["sinks"].values()),
+            "upf_sinks_nonzero": json.dumps(summary["upf_delta"]["sinks"], sort_keys=True),
+            "tas_queue_full_drops": summary["upf_delta"].get("tas", {}).get("queue_full_drops", ""),
+            "tas_late_drops": summary["upf_delta"].get("tas", {}).get("late_drops", ""),
+            "return_rx_discards": summary["return_nic_delta"].get("rx_discards_phy", "")}
+    out = [{**base, **r} for r in rows] or [base]
+    new = not path.exists()
+    with open(path, "a", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(out[0].keys()), extrasaction="ignore")
+        if new:
+            w.writeheader()
+        w.writerows(out)
+
+
+# ------------------------------------------------------------- synchronized talker
+
+def build_sync_spec(cfg, state, name, rdir, run_tag, calib=None):
+    sched = make_schedule(cfg)
+    sy = cfg["sync"]
+    cal = calib or state["calibration"].get(cfg["block"]) or {"start_latency_us": 0.0, "uplink_delay_us": 0.0}
+    sigma = float(sy.get("pdv_sigma_us", 0))
+    pdv = {"dist": "none"} if sigma == 0 else {"dist": "normal", "mean_us": 3 * sigma, "sigma_us": sigma}
+    phases = {str(c["qfi"]): c["window_start_ns"] / 1000 + float(sy.get("target_offset_us", 20))
+              for c in sched["classes"] if not c["best_effort"]}
+    return {"name": name, "run_tag": run_tag, "meta_out": str(rdir / "meta.json"),
+            "topology": ENV["topology"],
+            "sync": {"sessions": list(range(1, int(cfg["k"]) + 1)), "pps": sy["pps"], "total": sy["total"],
+                     "cycle_us": sched["hyperperiod_ns"] / 1000, "arrival_phase_us": phases,
+                     "uplink_delay_us": cal["uplink_delay_us"] + (3 * sigma if sigma else 0),
+                     "start_latency_us": cal["start_latency_us"], "pdv": pdv, "seed": cfg.get("seed", 0)}}
+
+
+def calibrate_sync(cdir, state, block, cfg):
+    """sigma=0, zero offsets: measure start latency and uplink delay (median)."""
+    log(cdir, f"calibrating synchronized talker for {block}")
+    c = deep_merge(cfg, {"mode": "passthrough", "sync": {"pdv_sigma_us": 0}, "rep": 0,
+                         "id": f"calib__{block}"})
+    rdir = Path(cdir) / "calibration" / block
+    if rdir.exists():
+        shutil.rmtree(rdir)
+    rdir.mkdir(parents=True)
+    ensure_profile(cdir, state, c["profile"])
+    ensure_pfcp(cdir, state, c["k"], c["mbr_kbps"])
+    configure(c, rdir)
+    name = f"rvcal_{int(time.time() * 1000)}"
+    spec = build_sync_spec(c, state, name, rdir, 0x0CA1B000,
+                           calib={"start_latency_us": 0.0, "uplink_delay_us": 0.0})
+    upf_ctl("trace_start", {"capacity": c["trace_capacity"]})
+    meta = run_workload(spec, rdir, "calib")
+    upf_ctl("trace_stop")
+    fetch_tx(name, rdir / "tx.pcapng")
+    upf_ctl("trace_dump", {"path": f"/tmp/{name}.bin"})
+    ssh(f"sudo -n docker cp bess:/tmp/{name}.bin /tmp/{name}.bin && sudo -n chown $(id -u):$(id -g) /tmp/{name}.bin")
+    sh(["scp", "-q", "-i", ENV["ssh_key"], "-o", "BatchMode=yes", f"{ENV['upf_host']}:/tmp/{name}.bin", str(rdir / "trace.bin")])
+    sys.path.insert(0, str(JOIN.parent))
+    import probe_trace_lib as lib
+    tx = {}
+    for ts, f in lib.read_packets(rdir / "tx.pcapng"):
+        p = lib.parse_probe(f)
+        if p and p.run_tag == spec["run_tag"]:
+            tx.setdefault(p.probe_id, ts)
+    _, recs = lib.read_trace(rdir / "trace.bin")
+    q = {r["probe_id"]: r["q_ns"] for r in recs if r["flags"] & lib.FLAG_PROBE_VALID}
+    period = 1e9 / float(spec["sync"]["pps"])
+    shift = meta["id_session_shift"]
+    errs, ul = [], []
+    for st in meta["streams"]:
+        for i in range(st["count"]):
+            pid = st["probe_id_base"] + i
+            if pid in tx:
+                planned = meta["sync_call_realtime_ns"] + i * period + (st["tx_phase_us"] - min(
+                    s["tx_phase_us"] for s in meta["streams"])) * 1000
+                errs.append(tx[pid] - planned)
+                if pid in q:
+                    ul.append(q[pid] - tx[pid])
+    cal = {"start_latency_us": statistics.median(errs) / 1000, "uplink_delay_us": statistics.median(ul) / 1000,
+           "start_latency_iqr_us": (sorted(errs)[3 * len(errs) // 4] - sorted(errs)[len(errs) // 4]) / 1000,
+           "n_tx": len(errs), "n_ul": len(ul), "shift": shift}
+    atomic_json(rdir / "calibration.json", cal)
+    state["calibration"][block] = cal
+    save_state(cdir, state)
+    log(cdir, f"calibration {block}: {cal}")
+
+
+# ---------------------------------------------------------------------- capacity
+
+def capacity_step(cdir, state, cfg, rdir, mpps, label):
+    fb = int(cfg["frame_bytes"])
+    step = float(cfg["capacity"]["step_s"])
+    mbps = mpps * 1e6 * fb * 8 / 1e6
+    spec = {"name": f"rvcap_{int(time.time() * 1000)}", "run_tag": 1, "topology": ENV["topology"],
+            "meta_out": str(rdir / f"{label}_meta.json"), "duration_s": step, "probes": [],
+            "background": {"model": "cbr", "frame_bytes": fb, "mbps_total": mbps,
+                           "sessions": list(range(1, int(cfg["k"]) + 1)), "seed": 1}}
+    before, eth_b = upf_ctl("snapshot"), ethtool_return()
+    meta = run_workload(spec, rdir, label)
+    time.sleep(1.0)
+    after, eth_a = upf_ctl("snapshot"), ethtool_return()
+    sh(["sudo", "-n", "rm", "-f", str(Path(ENV["trex_scripts"]) / "tmp" / f"{spec['name']}.pcapng"),
+        f"/tmp/{spec['name']}.pcapng"], check=False)
+    sent = int(meta["trex_port0"]["opackets"] or 0)
+    rxd = eth_a.get("rx_packets_phy", 0) - eth_b.get("rx_packets_phy", 0)
+    loss = max(0, sent - rxd) / sent if sent else 1.0
+    res = {"label": label, "mpps_requested": mpps, "sent": sent, "received": rxd, "loss": loss,
+           "duration_s": step, "upf_delta": counter_delta(before, after),
+           "return_nic_delta": {k: eth_a.get(k, 0) - eth_b.get(k, 0) for k in eth_a
+                                if "discard" in k or "out_of_buffer" in k or "rx_packets" in k}}
+    atomic_json(rdir / f"{label}.json", res)
+    return res
+
+
+def execute_capacity(cdir, state, cfg):
+    rdir = Path(cdir) / "runs" / cfg["id"]
+    if rdir.exists():
+        shutil.rmtree(rdir)
+    rdir.mkdir(parents=True)
+    atomic_json(rdir / "config.json", cfg)
+    ensure_profile(cdir, state, cfg["profile"])
+    ensure_pfcp(cdir, state, cfg["k"], cfg["mbr_kbps"])
+    configure(cfg, rdir)
+    cap = cfg["capacity"]
+    tol = float(cap["loss_tolerance"])
+    ok_rate, bad_rate, steps = 0.0, None, []
+    r = float(cap["start_mpps"])
+    while r <= float(cap["max_mpps"]):  # doubling
+        s = capacity_step(cdir, state, cfg, rdir, r, f"search_{len(steps):02d}")
+        steps.append(s)
+        if s["loss"] <= tol:
+            ok_rate, r = r, r * 2
+        else:
+            bad_rate = r
+            break
+    if bad_rate is not None:
+        lo, hi = ok_rate, bad_rate
+        for _ in range(int(cap["refinements"])):
+            mid = (lo + hi) / 2
+            s = capacity_step(cdir, state, cfg, rdir, mid, f"search_{len(steps):02d}")
+            steps.append(s)
+            lo, hi = (mid, hi) if s["loss"] <= tol else (lo, mid)
+        ok_rate = lo
+    n_conf = int(cap.get("confirm") or json.loads((Path(cdir) / "campaign.json").read_text())["repetitions"])
+    conf = [capacity_step(cdir, state, cfg, rdir, ok_rate, f"confirm_{i:02d}") for i in range(n_conf)]
+    cpp = [s["upf_delta"]["tcs"] for s in conf]
+    summary = {"id": cfg["id"], "mode": cfg["mode"], "frame_bytes": cfg["frame_bytes"],
+               "lossless_mpps": ok_rate, "first_lossy_mpps": bad_rate,
+               "confirm_losses": [s["loss"] for s in conf],
+               "confirm_all_lossless": all(s["loss"] <= tol for s in conf),
+               "tc_cycles_per_packet": cpp, "steps": [(s["mpps_requested"], s["loss"]) for s in steps]}
+    atomic_json(rdir / "summary.json", summary)
+    path = Path(cdir) / "B4_capacity.csv"
+    new = not path.exists()
+    with open(path, "a", newline="") as fh:
+        w = csv.writer(fh)
+        if new:
+            w.writerow(["id", "mode", "frame_bytes", "lossless_mpps", "first_lossy_mpps",
+                        "confirm_all_lossless", "confirm_loss_max", "tasQueue_cpp_median", "port_rx_cpp_median"])
+        tq = [c.get("!leaf_tasQueue:0", {}).get("cycles_per_packet") for c in cpp]
+        px = [v.get("cycles_per_packet") for c in cpp for n, v in c.items() if "enp7s0np0" in n]
+        med = lambda xs: statistics.median([x for x in xs if x]) if any(xs) else ""
+        w.writerow([cfg["id"], cfg["mode"], cfg["frame_bytes"], ok_rate, bad_rate,
+                    summary["confirm_all_lossless"], max(summary["confirm_losses"]), med(tq), med(px)])
+
+
+# ------------------------------------------------------------------------ driver
+
+def save_state(cdir, state):
+    atomic_json(Path(cdir) / "state.json", state)
+
+
+def cmd_run(args):
+    cdir = Path(args.dir).resolve()
+    (cdir / "runner.pid").write_text(str(os.getpid()))
+    plan = json.loads((cdir / "plan.json").read_text())
+    state = json.loads((cdir / "state.json").read_text())
+    done = set(state["completed"])
+    state["profile"], state["pfcp"] = None, None  # never trust a previous process
+    log(cdir, f"runner start: {len(done)}/{len(plan)} completed")
+    for attempt in (1, 2):
+        for cfg in plan:
+            if cfg["id"] in done or (attempt == 1 and cfg["id"] in state["failed"]
+                                     and state["failed"][cfg["id"]].get("attempts", 0) >= 2):
+                continue
+            if attempt == 2 and cfg["id"] not in state["failed"]:
+                continue
+            if (cdir / "STOP").exists():
+                log(cdir, "STOP file found; exiting")
+                return
+            state["current"] = cfg["id"]
+            save_state(cdir, state)
+            t0 = time.time()
+            try:
+                if cfg["kind"] == "sync" and cfg["block"] not in state["calibration"]:
+                    calibrate_sync(cdir, state, cfg["block"], cfg)
+                if cfg["kind"] == "capacity":
+                    execute_capacity(cdir, state, cfg)
+                else:
+                    execute_run(cdir, state, cfg)
+                state["completed"].append(cfg["id"])
+                done.add(cfg["id"])
+                state["failed"].pop(cfg["id"], None)
+                log(cdir, f"OK   {cfg['id']} ({time.time() - t0:.0f}s) [{len(done)}/{len(plan)}]")
+            except Exception as exc:  # noqa: BLE001
+                f = state["failed"].setdefault(cfg["id"], {"attempts": 0})
+                f["attempts"] += 1
+                f["error"] = str(exc)[-1500:]
+                f["when"] = now_iso()
+                log(cdir, f"FAIL {cfg['id']}: {str(exc).splitlines()[0][:300]}")
+                (cdir / "runs").mkdir(exist_ok=True)
+                with open(cdir / "failures.log", "a") as fh:
+                    fh.write(f"=== {now_iso()} {cfg['id']}\n{traceback.format_exc()}\n")
+                state["profile"], state["pfcp"] = None, None  # force re-establish
+            save_state(cdir, state)
+    state["current"] = None
+    save_state(cdir, state)
+    log(cdir, f"runner end: {len(done)}/{len(plan)} completed, {len(state['failed'])} failed")
+
+
+def cmd_status(args):
+    cdir = Path(args.dir)
+    plan = json.loads((cdir / "plan.json").read_text())
+    st = json.loads((cdir / "state.json").read_text())
+    by = {}
+    for c in plan:
+        b = by.setdefault(c["block"], [0, 0, 0])
+        b[0] += 1
+        b[1] += c["id"] in st["completed"]
+        b[2] += c["id"] in st["failed"]
+    print(f"completed {len(st['completed'])}/{len(plan)}  failed {len(st['failed'])}  current {st['current']}")
+    for b, (n, d, f) in by.items():
+        print(f"  {b:22s} {d:4d}/{n:<4d} failed {f}")
+    pidf = cdir / "runner.pid"
+    if pidf.exists():
+        alive = Path(f"/proc/{pidf.read_text().strip()}").exists()
+        print("runner:", "running" if alive else "not running", pidf.read_text().strip())
+
+
+def cmd_one(args):
+    cdir = Path(args.dir).resolve()
+    plan = json.loads((cdir / "plan.json").read_text())
+    state = json.loads((cdir / "state.json").read_text())
+    cfg = next(c for c in plan if c["id"] == args.run_id)
+    state["profile"], state["pfcp"] = args.assume_profile, None
+    if cfg["kind"] == "sync" and cfg["block"] not in state["calibration"]:
+        calibrate_sync(cdir, state, cfg["block"], cfg)
+    (execute_capacity if cfg["kind"] == "capacity" else execute_run)(cdir, state, cfg)
+    print(json.dumps(json.loads((cdir / "runs" / cfg["id"] / "summary.json").read_text()), indent=1)[:3000])
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("plan")
+    p.add_argument("--blocks", default=None)
+    p.add_argument("--reps", type=int, default=None)
+    p.set_defaults(fn=cmd_plan)
+    p = sub.add_parser("preflight")
+    p.set_defaults(fn=cmd_preflight)
+    p = sub.add_parser("run")
+    p.add_argument("dir")
+    p.set_defaults(fn=cmd_run)
+    p = sub.add_parser("status")
+    p.add_argument("dir")
+    p.set_defaults(fn=cmd_status)
+    p = sub.add_parser("one")
+    p.add_argument("dir")
+    p.add_argument("run_id")
+    p.add_argument("--assume-profile", default="tas",
+                   help="profile currently deployed (avoids a redeploy)")
+    p.set_defaults(fn=cmd_one)
+    a = ap.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

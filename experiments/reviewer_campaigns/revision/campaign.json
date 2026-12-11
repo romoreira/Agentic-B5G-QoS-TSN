@@ -1,0 +1,123 @@
+{
+  "_doc": "COMCOM-D-26-04130 revision campaign. Each block maps to literal reviewer items (sheet 'Plano de Revisão'). Rates are L2 frame bits without FCS. rho is relative to the 1 Gb/s slice policer.",
+  "repetitions": 10,
+  "base_seed": 26041300,
+  "profile_order": ["tas", "stock", "tas-nopol"],
+  "defaults": {
+    "k": 3,
+    "hyperperiod_us": 1000,
+    "slot_us": 1,
+    "queue_size": 4096,
+    "max_hold_us": 2000,
+    "late_policy": 0,
+    "mbr_kbps": 10000000,
+    "warmup": {"pps": 50, "total": 50},
+    "trace_capacity": 262144,
+    "settle_s": 1.0
+  },
+  "blocks": {
+    "B1_conformance": {
+      "review": ["ED-1", "R1-M1a", "R1-M1c", "R1-M1d", "R1-M1h", "R1-M2b", "R1-M2c", "R1-M2d", "R1-m15", "R1-m16", "R1-m22"],
+      "profile": "tas",
+      "modes": ["passthrough", "drain", "strict", "tas"],
+      "points": [
+        {"label": "E1", "k": 3, "probes": {"pps": 100, "total": 1000, "phase_streams": 20}}
+      ]
+    },
+    "B2_operating_points": {
+      "review": ["R1-M1e", "R1-m19", "R1-m23"],
+      "profile": "tas",
+      "modes": ["passthrough", "drain", "strict", "tas"],
+      "common": {"probes": {"pps": 100, "total": 500, "phase_streams": 20},
+                 "background": {"model": "cbr", "frame_bytes": 512, "rho": 0.5},
+                 "duration_s": 6},
+      "points": [
+        {"label": "T200", "hyperperiod_us": 200},
+        {"label": "T500", "hyperperiod_us": 500},
+        {"label": "T2000", "hyperperiod_us": 2000},
+        {"label": "size128", "background": {"frame_bytes": 128}, "probes": {"frame_bytes": 128}},
+        {"label": "size1024", "background": {"frame_bytes": 1024}, "probes": {"frame_bytes": 1024}},
+        {"label": "size1500", "background": {"frame_bytes": 1500}, "probes": {"frame_bytes": 1500}},
+        {"label": "rho0.1", "background": {"rho": 0.1}},
+        {"label": "rho0.5", "background": {"rho": 0.5}},
+        {"label": "rho0.9", "background": {"rho": 0.9}},
+        {"label": "rho1.05", "background": {"rho": 1.05}},
+        {"label": "q64_rho1.05", "queue_size": 64, "background": {"rho": 1.05}},
+        {"label": "q256_rho1.05", "queue_size": 256, "background": {"rho": 1.05}},
+        {"label": "poisson", "background": {"model": "poisson", "poisson_sources": 64}},
+        {"label": "onoff", "background": {"model": "onoff", "on_ms": 20, "off_ms": 20}},
+        {"label": "K8", "k": 8, "hyperperiod_us": 2016},
+        {"label": "K16", "k": 16, "hyperperiod_us": 2016},
+        {"label": "K32", "k": 32, "hyperperiod_us": 2016},
+        {"label": "K63", "k": 63, "hyperperiod_us": 2016}
+      ]
+    },
+    "B3_industrial": {
+      "review": ["ED-3", "R1-M5a", "R1-M5c", "R1-m20"],
+      "profile": "tas",
+      "modes": ["passthrough", "drain", "strict", "tas"],
+      "_doc": "Original case (run_reliability_short.sh): K=32, rho=1.05, QFI1 critical 1000 pps / 128 B payload, window 125 us, background ON/OFF 20/20 ms 512 B at 1089.932408 Mb/s, deadline 2000 us. The QFI2 video pcap is unavailable on this slice: a CBR proxy at its mean rate (24.044592 Mb/s, 1400 B) replaces it.",
+      "points": [
+        {"label": "K32_rho1.05", "k": 32, "schedule": {"type": "first_window", "first_us": 125},
+         "probes_by_session": {"1": {"pps": 1000, "total": 10000, "phase_streams": 1, "payload_bytes": 128}},
+         "extra_background": [{"model": "cbr", "sessions": [2], "mbps_total": 24.044592, "frame_bytes": 1400}],
+         "background": {"model": "onoff", "frame_bytes": 512, "mbps_total": 1089.932408, "on_ms": 20, "off_ms": 20, "sessions_from": 3},
+         "duration_s": 10.5, "deadline_us": 2000}
+      ]
+    },
+    "B5_sync_pdv": {
+      "review": ["R1-M4d", "R1-m16"],
+      "profile": "tas",
+      "modes": ["passthrough", "tas"],
+      "_doc": "Synchronized talker: one probe per cycle per class, launched on CLOCK_REALTIME so arrivals target window_start + 20 us. Declared uplink PDV: normal(3*sigma, sigma), mean compensated by the talker. Calibrated once per block (sigma=0) for start latency and uplink delay.",
+      "calibrate": true,
+      "points": [
+        {"label": "sigma0", "sync": {"pdv_sigma_us": 0}},
+        {"label": "sigma10", "sync": {"pdv_sigma_us": 10}},
+        {"label": "sigma25", "sync": {"pdv_sigma_us": 25}},
+        {"label": "sigma50", "sync": {"pdv_sigma_us": 50}},
+        {"label": "sigma100", "sync": {"pdv_sigma_us": 100}},
+        {"label": "sigma200", "sync": {"pdv_sigma_us": 200}}
+      ],
+      "common": {"sync": {"pps": 1000, "total": 5000, "target_offset_us": 20}}
+    },
+    "B7_best_effort": {
+      "review": ["R1-m14"],
+      "profile": "tas",
+      "modes": ["passthrough", "tas"],
+      "_doc": "K=4: QFI1-3 reserved 250 us each in a 1 ms cycle, QFI4 best effort (served only in the residual 250 us). Reserved classes carry only low-rate probes. Measures BE throughput lost to non-work-conservation.",
+      "points": [
+        {"label": "be100", "k": 4, "schedule": {"type": "best_effort", "reserved_us": 250},
+         "probes_by_session": {"1": {"pps": 100, "total": 500, "phase_streams": 20}, "2": {"pps": 100, "total": 500, "phase_streams": 20}, "3": {"pps": 100, "total": 500, "phase_streams": 20}},
+         "background": {"model": "cbr", "frame_bytes": 512, "mbps_total": 100, "sessions": [4]}, "duration_s": 6},
+        {"label": "be300", "k": 4, "schedule": {"type": "best_effort", "reserved_us": 250},
+         "probes_by_session": {"1": {"pps": 100, "total": 500, "phase_streams": 20}, "2": {"pps": 100, "total": 500, "phase_streams": 20}, "3": {"pps": 100, "total": 500, "phase_streams": 20}},
+         "background": {"model": "cbr", "frame_bytes": 512, "mbps_total": 300, "sessions": [4]}, "duration_s": 6},
+        {"label": "be500", "k": 4, "schedule": {"type": "best_effort", "reserved_us": 250},
+         "probes_by_session": {"1": {"pps": 100, "total": 500, "phase_streams": 20}, "2": {"pps": 100, "total": 500, "phase_streams": 20}, "3": {"pps": 100, "total": 500, "phase_streams": 20}},
+         "background": {"model": "cbr", "frame_bytes": 512, "mbps_total": 500, "sessions": [4]}, "duration_s": 6},
+        {"label": "be800", "k": 4, "schedule": {"type": "best_effort", "reserved_us": 250},
+         "probes_by_session": {"1": {"pps": 100, "total": 500, "phase_streams": 20}, "2": {"pps": 100, "total": 500, "phase_streams": 20}, "3": {"pps": 100, "total": 500, "phase_streams": 20}},
+         "background": {"model": "cbr", "frame_bytes": 512, "mbps_total": 800, "sessions": [4]}, "duration_s": 6}
+      ]
+    },
+    "B6_stock": {
+      "review": ["R1-m6", "R1-M1c", "ED-3"],
+      "profile": "stock",
+      "modes": ["stock"],
+      "points": [
+        {"label": "E1", "k": 3, "probes": {"pps": 100, "total": 1000, "phase_streams": 20}},
+        {"label": "K32_rho1.05", "ref": "B3_industrial/K32_rho1.05"}
+      ]
+    },
+    "B4_capacity": {
+      "review": ["R1-M3c", "R1-M3e"],
+      "profile": "tas-nopol",
+      "modes": ["passthrough", "drain", "strict", "tas"],
+      "_doc": "Slice policer at 100 Gb/s and session/app MBR at 100 Gb/s. Per mode and frame size: doubling + binary search for the highest CBR rate with loss <= 1e-5 (5 s steps), then 10 confirmation runs at that rate. One BESS worker: lossless rate = rate per core. CPU: BESS TC cycles per packet.",
+      "capacity": {"frame_bytes": [78, 512, 1500], "step_s": 5, "loss_tolerance": 1e-5,
+                   "start_mpps": 0.25, "max_mpps": 30, "refinements": 6},
+      "points": [{"label": "cap", "k": 3, "mbr_kbps": 100000000}]
+    }
+  }
+}

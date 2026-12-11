@@ -128,6 +128,12 @@ UPF_REF="${UPF_REF:-561ce402454e715ceebf426c5e91074d0859606a}"
 
 # Imagens prontas publicadas no Docker Hub
 MLX5_BESS_IMAGE="${MLX5_BESS_IMAGE:-moreirar/upf-bess:2.4.4-tas-slice-metrics-mlx5}"
+# Slice policer (sliceMeter). Defaults keep the 1 Gb/s policing used so far;
+# the capacity campaign overrides them to measure the UPF without the policer.
+SLICE_N6_BPS="${SLICE_N6_BPS:-1000000000}"
+SLICE_N3_BPS="${SLICE_N3_BPS:-1000000000}"
+SLICE_N6_BURST_BYTES="${SLICE_N6_BURST_BYTES:-12500000}"
+SLICE_N3_BURST_BYTES="${SLICE_N3_BURST_BYTES:-12500000}"
 PFCP_IMAGE="${PFCP_IMAGE:-moreirar/upf-pfcp:2.4.4-tas-slice-metrics}"
 
 HUGEPAGES="${HUGEPAGES:-1024}"
@@ -500,10 +506,10 @@ cat > "$CONFIG_DIR/upf.jsonc" <<EOF
     "ue_ip_pool": "10.250.0.0/24"
   },
   "slice_rate_limit_config": {
-    "n6_bps": 1000000000,
-    "n6_burst_bytes": 12500000,
-    "n3_bps": 1000000000,
-    "n3_burst_bytes": 12500000
+    "n6_bps": ${SLICE_N6_BPS},
+    "n6_burst_bytes": ${SLICE_N6_BURST_BYTES},
+    "n3_bps": ${SLICE_N3_BPS},
+    "n3_burst_bytes": ${SLICE_N3_BURST_BYTES}
   }
 }
 EOF

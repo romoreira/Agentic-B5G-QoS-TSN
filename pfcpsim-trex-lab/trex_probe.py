@@ -7,10 +7,12 @@ upf/bess-custom/core/modules/tas_probe.h:
     magic "TSNP" | version 1 | qfi_hint | 0x0000 | run_tag | probe_id
 
 probe_id is written by the TRex field engine:
-    (session_id << 28) | (phase_stream << 20) | n
+    (session_id << 26) | (phase_stream << 20) | n
 with n incrementing per packet. A single increasing variable stays unique
 when TRex splits a stream across DP cores (each core receives a disjoint
-sub-range). Each stream has 2**20 IDs; up to 256 phase streams per session.
+sub-range). Sessions 1..63, up to 64 phase streams per session, 2**20 IDs
+per stream. Session i follows the dynamic-slice convention of
+start-slices-dynamic.sh: QFI i, UL TEID 10*(i-1)+1, UE 17.0.i.1.
 
 --phase-streams P reproduces the node-ue capture_3classes.py option: each
 session is split into P equal-rate single bursts, stream p delayed by
@@ -40,25 +42,61 @@ PROBE_MAGIC = 0x54534E50
 PROBE_VERSION = 1
 PROBE_HEADER_BYTES = 16
 PROBE_ID_OFFSET_IN_PAYLOAD = 12
-ID_SESSION_SHIFT = 28
+ID_SESSION_SHIFT = 26
 ID_PHASE_SHIFT = 20
 ID_STREAM_RANGE = 1 << ID_PHASE_SHIFT
 MAX_PHASE_STREAMS = 1 << (ID_SESSION_SHIFT - ID_PHASE_SHIFT)
+MAX_SESSIONS = 63
+BACKGROUND_DPORT = 9001
 
-SESSIONS = {
-    1: {"base_id": 1, "ul_teid": 1, "qfi": 1, "inner_src": "17.0.1.1"},
-    2: {"base_id": 11, "ul_teid": 11, "qfi": 2, "inner_src": "17.0.2.1"},
-    3: {"base_id": 21, "ul_teid": 21, "qfi": 3, "inner_src": "17.0.3.1"},
-}
+
+def session(i):
+    if not 1 <= i <= MAX_SESSIONS:
+        raise ValueError("session index must be 1..63")
+    base = 10 * (i - 1) + 1
+    return {"base_id": base, "ul_teid": base, "qfi": i,
+            "inner_src": f"17.0.{i}.1"}
+
+
+class _Sessions(dict):
+    def __missing__(self, i):
+        return session(i)
+
+
+SESSIONS = _Sessions({i: session(i) for i in (1, 2, 3)})
 
 
 def legacy_payload_bytes(sid):
     """Inner payload length used by trex_tas.py, for frame-size parity."""
+    if sid > 3:
+        return 40
     cfg = SESSIONS[sid]
     return len(
         f"TAS-UPF:SESSION={sid}:BASEID={cfg['base_id']}:"
         f"TEID={cfg['ul_teid']}:QFI={cfg['qfi']}"
     )
+
+
+FIXED_FRAME_BYTES = 14 + 20 + 8 + 8 + 20 + 8  # Eth/IP/UDP/GTP-U/IP/UDP
+
+
+def build_background_packet(sid, frame_bytes):
+    """Non-probe GTP-U packet for session sid (inner UDP dport 9001)."""
+    cfg = SESSIONS[sid]
+    payload_bytes = frame_bytes - FIXED_FRAME_BYTES
+    if payload_bytes < 0 or frame_bytes > 1500:
+        raise ValueError(f"background frame must be in [{FIXED_FRAME_BYTES}, 1500]")
+    inner = (IP(src=cfg["inner_src"], dst=INNER_DST)
+             / UDP(sport=13000 + sid, dport=BACKGROUND_DPORT, chksum=0)
+             / Raw(bytes(payload_bytes)))
+    inner_bytes = bytes(inner)
+    gtpu = struct.pack("!BBHI", 0x30, 0xFF, len(inner_bytes), cfg["ul_teid"])
+    pkt = (Ether(src=UE_N3_MAC, dst=UPF_N3_MAC)
+           / IP(src=UE_N3_IP, dst=UPF_N3_IP)
+           / UDP(sport=2152, dport=2152, chksum=0)
+           / Raw(gtpu + inner_bytes))
+    assert len(bytes(pkt)) == frame_bytes
+    return pkt
 
 
 def probe_id_base(sid, phase=0):
@@ -82,9 +120,15 @@ def stream_plan(sessions, total, phase_streams, pps, cycle_us=1000.0):
     ]
 
 
-def build_probe_packet(sid, run_tag, payload_bytes=None):
-    """Return (scapy packet, absolute byte offset of probe_id in the frame)."""
+def build_probe_packet(sid, run_tag, payload_bytes=None, frame_bytes=None):
+    """Return (scapy packet, absolute byte offset of probe_id in the frame).
+
+    frame_bytes, if given, sets the whole Ethernet frame (without FCS) and
+    overrides payload_bytes.
+    """
     cfg = SESSIONS[sid]
+    if frame_bytes is not None:
+        payload_bytes = frame_bytes - FIXED_FRAME_BYTES
     if payload_bytes is None:
         payload_bytes = legacy_payload_bytes(sid)
     if payload_bytes < PROBE_HEADER_BYTES:
@@ -117,8 +161,8 @@ class STLTasProbe(object):
 
     def get_streams(self, tunables, **kwargs):
         parser = argparse.ArgumentParser(description="TAS-UPF probe generator")
-        parser.add_argument("--session", choices=["1", "2", "3", "all"],
-                            default="all")
+        parser.add_argument("--session", default="all",
+                            help="'all' (1,2,3), one index, or a comma list")
         parser.add_argument("--pps", type=float, default=1000.0,
                             help="Packets/s per session")
         parser.add_argument("--total", type=int, default=1000,
@@ -133,7 +177,8 @@ class STLTasProbe(object):
                             help="Cycle over which phase streams are staggered")
         args = parser.parse_args(tunables)
 
-        selected = [1, 2, 3] if args.session == "all" else [int(args.session)]
+        selected = ([1, 2, 3] if args.session == "all"
+                    else [int(x) for x in args.session.split(",")])
         streams = []
         for st in stream_plan(selected, args.total, args.phase_streams,
                               args.pps, args.cycle_us):

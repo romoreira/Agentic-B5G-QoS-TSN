@@ -75,7 +75,7 @@ def emulate_field_engine():
         vm = st.kw["packet"].kw["vm"].args[0]
         var, wr = vm[0].kw, vm[1].kw
         assert var["op"] == "inc" and var["size"] == 4
-        assert var["min_value"] == (sid << 28) | (phase << 20)
+        assert var["min_value"] == (sid << trex_probe.ID_SESSION_SHIFT) | (phase << 20)
         assert abs(st.kw["isg"] - phase * 1000.0 / PHASE_STREAMS) < 1e-9
         assert st.kw["mode"].kw["total_pkts"] == TOTAL // PHASE_STREAMS
         template = bytearray(bytes(st.kw["packet"].kw["pkt"]))
@@ -206,8 +206,8 @@ def scenario(tmp, exe, frames, name, overflow=0, lose_rx=0, dup_tx=False,
         fail(f"C++ parser rejected a decapsulated probe in {name}")
     write_pcapng(d / "tx.pcapng", tx)
     write_pcap_nano(d / "rx.pcap", rx)
-    meta = {"run_tag": RUN_TAG, "total_per_session": TOTAL, "id_session_shift": 28,
-            "sessions": {str(s): {"probe_id_base": s << 28} for s in (1, 2, 3)},
+    meta = {"run_tag": RUN_TAG, "total_per_session": TOTAL, "id_session_shift": trex_probe.ID_SESSION_SHIFT,
+            "sessions": {str(s): {"probe_id_base": s << trex_probe.ID_SESSION_SHIFT} for s in (1, 2, 3)},
             "streams": trex_probe.stream_plan([1, 2, 3], TOTAL, PHASE_STREAMS, PPS)}
     (d / "meta.json").write_text(json.dumps(meta))
     snap = {"get_schedule": {"classes": [
