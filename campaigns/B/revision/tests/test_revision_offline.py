@@ -46,7 +46,7 @@ sys.path.insert(0, str(REV))
 import runner  # noqa: E402
 import workload  # noqa: E402
 
-sys.path.insert(0, str(REPO / "experiments/reviewer_campaigns/probe_trace"))
+sys.path.insert(0, str(REPO / "campaigns/B/probe_trace"))
 import probe_trace_lib as lib  # noqa: E402
 
 

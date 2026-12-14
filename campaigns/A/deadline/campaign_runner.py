@@ -20,15 +20,15 @@ from typing import Any
 REPETITIONS = 10
 
 HERE = Path(__file__).resolve().parent
-REPO = Path.home() / "Agentic-B5G-QoS-TSN"
+REPO = Path(os.environ.get("TAS_UPF_REPO", HERE.parents[2]))
 RESULTS_ROOT = REPO / "results" / "tas_upf_deadline_campaign_v1"
 CAPACITY_REF = HERE / "capacity_reference.json"
 LEGACY_RESULTS_ROOT = REPO / "results" / "reviewer_campaigns_paper_v4"
 
 CAMPAIGNS = HERE / "campaigns.json"
-TREX = HERE / "trex_workload.py"
-START_DYNAMIC = HERE / "start-slices-dynamic.sh"
-STOP_DYNAMIC = HERE / "stop-slices-dynamic.sh"
+TREX = HERE.parent / "trex_workload.py"
+START_DYNAMIC = REPO / "pfcpsim-trex-lab" / "start-slices-dynamic.sh"
+STOP_DYNAMIC = REPO / "pfcpsim-trex-lab" / "stop-slices-dynamic.sh"
 
 TREX_PY = Path("/opt/trex-core/scripts/automation/trex_control_plane/interactive")
 SSH_KEY = Path("/home/ubuntu/keys/slice_key")

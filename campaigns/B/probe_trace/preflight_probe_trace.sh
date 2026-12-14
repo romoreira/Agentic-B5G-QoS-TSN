@@ -2,7 +2,7 @@
 # One small probe-ID validation run. Run on node-ue from the repository root,
 # with the rebuilt TRex server running and PFCP sessions present.
 #
-#   bash experiments/reviewer_campaigns/probe_trace/preflight_probe_trace.sh
+#   bash campaigns/B/probe_trace/preflight_probe_trace.sh
 #
 # Does NOT change the scheduler mode, the schedule or PFCP. It only starts,
 # stops and dumps the TasQueue trace (brief worker pauses between runs) and
@@ -100,6 +100,6 @@ sudo -n chown "$(id -u):$(id -g)" "$out/tx.pcapng" "$out/rx_hw.pcap"
 sha256sum "$out"/tx.pcapng "$out"/rx_hw.pcap "$out"/trace.bin > "$out/SHA256SUMS"
 
 echo "== join + validate"
-python3 experiments/reviewer_campaigns/probe_trace/join_probe_trace.py \
+python3 campaigns/B/probe_trace/join_probe_trace.py \
   --tx "$out/tx.pcapng" --rx "$out/rx_hw.pcap" --trace "$out/trace.bin" \
   --meta "$out/meta.json" --snapshot "$out/trace.snapshot.json" --out "$out"

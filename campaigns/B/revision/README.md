@@ -53,7 +53,7 @@ These have to be stated in the paper:
 ```bash
 export PYTHONPATH=/opt/trex-current/automation/trex_control_plane/interactive
 export FABRIC_TOPOLOGY_CONFIG=$PWD/fabric-topology.env
-R=experiments/reviewer_campaigns/revision
+R=campaigns/B/revision
 
 python3 $R/tests/test_revision_offline.py      # offline, any machine
 bash $R/run_campaign.sh preflight              # ~30-40 min, all 3 profiles
@@ -71,7 +71,7 @@ Both nodes must be on the same commit.
 ## Analysis (after the campaign)
 
 ```bash
-python3 experiments/reviewer_campaigns/revision/analyze_revision.py results/revision/<campaign>
+python3 campaigns/B/revision/analyze_revision.py results/revision/<campaign>
 # -> results/revision/<campaign>/analysis/{summary.md, tables/*.csv|.tex, figures/*.pdf|.png}
 ```
 

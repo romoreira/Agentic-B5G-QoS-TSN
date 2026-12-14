@@ -23,10 +23,10 @@ Design goals:
 
 Usage:
   cd ~/Agentic-B5G-QoS-TSN
-  python3 generate_results_discussion_assets_v2.py
+  python3 generate_results_discussion_assets.py
 
 Optional:
-  python3 generate_results_discussion_assets_v2.py \
+  python3 generate_results_discussion_assets.py \
       --repo-root ~/Agentic-B5G-QoS-TSN \
       --output-root ~/Agentic-B5G-QoS-TSN
 """
@@ -1267,13 +1267,13 @@ def write_notes(path: Path,
 # --------------------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repo-root", type=Path, default=Path.home() / "Agentic-B5G-QoS-TSN")
+    ap.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[3])
     ap.add_argument("--output-root", type=Path, default=None,
-                    help="Default: repo root; creates fig_outputs/ and tab_outputs/ there.")
+                    help="Default: this directory; creates fig_outputs/ and tab_outputs/ there.")
     args = ap.parse_args()
 
     repo = args.repo_root.expanduser().resolve()
-    out_root = args.output_root.expanduser().resolve() if args.output_root else repo
+    out_root = args.output_root.expanduser().resolve() if args.output_root else Path(__file__).resolve().parent
     fig_dir = out_root / "fig_outputs"
     tab_dir = out_root / "tab_outputs"
     ensure_dir(fig_dir)

@@ -28,8 +28,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-JOIN = REPO / "experiments/reviewer_campaigns/probe_trace/join_probe_trace.py"
-START_SLICES = REPO / "experiments/reviewer_campaigns/paper_v4/start-slices-dynamic.sh"
+JOIN = REPO / "campaigns/B/probe_trace/join_probe_trace.py"
+START_SLICES = REPO / "pfcpsim-trex-lab/start-slices-dynamic.sh"
 UPF_CTL = HERE / "upf_ctl.py"
 WORKLOAD = HERE / "workload.py"
 

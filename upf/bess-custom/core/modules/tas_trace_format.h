@@ -3,7 +3,7 @@
 //
 // Binary layout of the TasQueue per-packet trace dump (little-endian host).
 // Dependency-free so the same definition is used by bessd and by tests.
-// The Python decoder (experiments/.../probe_trace/tas_trace.py) mirrors it.
+// The Python decoder (campaigns/B/probe_trace/probe_trace_lib.py) mirrors it.
 
 #ifndef BESS_MODULES_TAS_TRACE_FORMAT_H_
 #define BESS_MODULES_TAS_TRACE_FORMAT_H_

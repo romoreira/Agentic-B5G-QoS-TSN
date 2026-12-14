@@ -13,7 +13,7 @@ image. The completed `conformance_20261210T193954Z` data is untouched.
 | TasQueue trace | `tas_queue.{h,cc}`, `module_msg.proto` | One record per packet at its **terminal** outcome: released, released_late, passthrough, drop_late, drop_queue_full, drop_unknown_class, drop_no_schedule. |
 | Generator | `pfcpsim-trex-lab/trex_probe.py`, `fabric/capture_probes.py` | Same sessions/TEIDs/addresses as `trex_tas.py`. Same frame size by default. TRex field engine writes `probe_id = (session << 28) + n`. |
 | UPF control | `upf/tas-trace.sh` | `start / stop / status / dump / free / snapshot`. |
-| Joiner | `experiments/reviewer_campaigns/probe_trace/join_probe_trace.py` | Joins TX pcapng + trace + RX pcap by `(run_tag, probe_id)`, writes `packets.csv` and `validation.json`. |
+| Joiner | `campaigns/B/probe_trace/join_probe_trace.py` | Joins TX pcapng + trace + RX pcap by `(run_tag, probe_id)`, writes `packets.csv` and `validation.json`. |
 | Preflight | `.../probe_trace/preflight_probe_trace.sh` | One small validation run on node-ue. |
 | Offline test | `.../probe_trace/tests/test_end_to_end.py` | Runs without TRex or BESS. |
 
@@ -60,7 +60,7 @@ Design choices you should know about:
 ## 1. Offline test (any Linux box with g++ and scapy)
 
 ```bash
-python3 experiments/reviewer_campaigns/probe_trace/tests/test_end_to_end.py
+python3 campaigns/B/probe_trace/tests/test_end_to_end.py
 ```
 
 Expected ending: `ALL TESTS PASSED`. The test checks C++/Python parser
@@ -131,7 +131,7 @@ On node-ue, with TRex running and PFCP sessions present, run:
 
 ```bash
 cd ~/Agentic-B5G-QoS-TSN
-bash experiments/reviewer_campaigns/probe_trace/preflight_probe_trace.sh
+bash campaigns/B/probe_trace/preflight_probe_trace.sh
 ```
 
 The preflight always captures in TX-only mode (`--tx-only`), like the

@@ -3,7 +3,7 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-REPO="${REPO:-$HOME/Agentic-B5G-QoS-TSN}"
+REPO="${REPO:-$(cd -- "$SCRIPT_DIR/.." && pwd)}"
 LAB_DIR="${LAB_DIR:-$REPO/pfcpsim-trex-lab}"
 STATE_FILE="${STATE_FILE:-$LAB_DIR/.active_dynamic_k}"
 
