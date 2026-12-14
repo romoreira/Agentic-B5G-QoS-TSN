@@ -207,7 +207,6 @@ PREFLIGHT_PICK = {
     "B1_conformance": [("E1", "tas")],
     "B2_operating_points": [("rho1.05", "tas"), ("K63", "tas"), ("size128", "tas"), ("rho0.5", "strict")],
     "B3_industrial": [("K32_rho1.05", "tas")],
-    "B5_sync_pdv": [("sigma50", "tas")],
     "B7_best_effort": [("be500", "tas")],
     "B6_stock": [("E1", "stock"), ("K32_rho1.05", "stock")],
     "B7b_best_effort_nopol": [("be4000", "tas")],

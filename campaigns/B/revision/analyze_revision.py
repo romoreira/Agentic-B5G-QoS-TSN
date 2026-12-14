@@ -285,7 +285,7 @@ def block_b1(cdir, out, plt):
                   fmt(mci([(f(r["hold_p99_ns"]) or 0) / 1e3 for r in R])[0], d=1),
                   fmt(mci([(f(r["tx_to_rx_p99_ns"]) or 0) / 1e3 for r in R])[0], d=1),
                   fmt(mci([(f(r["release_to_rx_p50_ns"]) or 0) / 1e3 for r in R])[0], d=1)])
-    out.table("B1_conformance", hdr, T, "B1 — Conformance at the E1 point (ED-1, R1-M1a/c/h, M2b)",
+    out.table("B1_conformance", hdr, T, "B1 — Conformance at the E1 point",
               "C over **sent** packets, fixed theta = 0, application windows QFI1 [0,333), QFI2 [333,666), "
               "QFI3 [666,1000) us. 10 paired repetitions.")
     pt = paired_vs_tas(rows, "C_sent", ("rep", "session"))
@@ -293,7 +293,7 @@ def block_b1(cdir, out, plt):
               [[b, fmt(d), f"{p:.2g}", n] for b, (d, p, n) in pt.items()],
               "B1 — Paired test of C_sent, TAS vs baselines")
 
-    # packet level: C*/H*, delta_sw, late-phase, fate (R1-M1d, m15, m22)
+    # packet level: C*/H*, delta_sw, late-phase, fate
     per = defaultdict(lambda: defaultdict(list))
     fate = defaultdict(Counter)
     hold_cdf = defaultdict(list)
@@ -343,7 +343,7 @@ def block_b1(cdir, out, plt):
         out.table("B1_packet_level",
                   ["mode", "QFI", "packets", "H*_mean_us", "H_mean_us", "ΔH_us", "δ_sw p50_us", "δ_sw p99_us",
                    "out_of_window", "late p50 after close_us", "late p90 after close_us", "late but released in window"],
-                  T, "B1 — Packet level: H* (model optimum with measured d_i), ΔH, δ_sw, late-phase (R1-M1d, m15, m22)",
+                  T, "B1 — Packet level: H* (model optimum with measured d_i), ΔH, δ_sw, late-phase",
                   "H*: smallest hold placing q_i + h + d_i inside the window (d_i = rx − release, measured); "
                   "C* = 1 for every packet (no serialization constraint), so ΔC = 1 − C_sent. "
                   "δ_sw = hold − gate wait implied by q_i. Late phase: how long after the window closed an "
@@ -352,7 +352,7 @@ def block_b1(cdir, out, plt):
         out.table("B1_fate", ["mode"] + sorted({e for c in fate.values() for e in c}),
                   [[m] + [fate[m].get(e, 0) for e in sorted({e for c in fate.values() for e in c})]
                    for m in sorted(fate, key=MODES.index)],
-                  "B1 — Fate of every probe in TasQueue (R1-m15)")
+                  "B1 — Fate of every probe in TasQueue")
     if plt:
         fig, ax = plt.subplots(figsize=(4.2, 2.6))
         modes = [m for m in MODES if any(r["mode"] == m for r in rows)]
@@ -415,7 +415,7 @@ def block_b2(cdir, out, plt):
                       fmt(mci([(f(r["hold_mean_ns"]) or 0) / 1e3 for r in R])[0], d=1),
                       fmt(mci([(f(r["tx_to_rx_p99_ns"]) or 0) / 1e3 for r in R])[0], d=1),
                       int(sum(f(x["upf_sink_drops"]) or 0 for x in first.values()))])
-    out.table("B2_operating_points", hdr, T, "B2 — Every operating point (R1-M1e, m19, m23)",
+    out.table("B2_operating_points", hdr, T, "B2 — Every operating point",
               "C per run = mean over classes; CI over the 10 repetitions. Losses are probes; TQ_* are TasQueue "
               "drops of probes; upf_sink_drops counts all packets (probes + background) in UPF drop sinks.")
     pt_tests = []
@@ -424,7 +424,7 @@ def block_b2(cdir, out, plt):
             pt_tests.append([pt, b, fmt(d), f"{p:.2g}", n])
     out.table("B2_paired", ["point", "baseline", "mean ΔC", "Wilcoxon p", "pairs"], pt_tests,
               "B2 — Paired test of C_sent, TAS vs baselines, per point")
-    # inter-arrival per phase stream (R1-M1e): RX gap jitter vs nominal period
+    # inter-arrival per phase stream: RX gap jitter vs nominal period
     ia = defaultdict(list)
     for rid in sorted({r["id"] for r in rows}):
         P = packets(cdir, rid)
@@ -446,7 +446,7 @@ def block_b2(cdir, out, plt):
         out.table("B2_interarrival", ["point", "mode", "runs", "mean |Δgap| per stream (us, 95% CI)"],
                   [[pt, m, len(v), fmt(*mci(v)[:2], d=1)] for (pt, m), v in
                    sorted(ia.items(), key=lambda x: (x[0][0], MODES.index(x[0][1])))],
-                  "B2 — Inter-arrival distortion per probe stream (R1-M1e)",
+                  "B2 — Inter-arrival distortion per probe stream",
                   "|Δgap| = |RX gap − TX gap| between consecutive packets of the same phase stream; 0 = spacing "
                   "preserved. Gating re-times packets to the window, so TAS is expected to change spacing.")
     if plt:
@@ -487,7 +487,7 @@ def onoff_on_count(meta, cfg, t_ns, t0):
     return n
 
 
-def block_b3(cdir, out, plt, name="B3_industrial", title="B3 — Industrial case K=32, ρ=1.05 (ED-3, R1-M5a, M5c)"):
+def block_b3(cdir, out, plt, name="B3_industrial", title="B3 — Industrial case K=32, ρ=1.05"):
     rows = load_block(cdir, name)
     if not rows:
         return
@@ -535,7 +535,7 @@ def block_b3(cdir, out, plt, name="B3_industrial", title="B3 — Industrial case
               losses_loc, f"{name.split('_')[0]} — Where the UPF dropped packets")
     for b, (d, p, n) in paired_vs_tas(rows, "temporal_failure_pct", ("rep",)).items():
         out.text(f"Paired temporal failure TAS−{b}: mean {d:+.4f} pp, Wilcoxon p={p:.2g} (n={n})")
-    # ON/OFF alignment (R1-m20)
+    # ON/OFF alignment
     on_all, on_bad = defaultdict(list), defaultdict(list)
     for rid in sorted({r["id"] for r in rows}):
         P = packets(cdir, rid)
@@ -561,7 +561,7 @@ def block_b3(cdir, out, plt, name="B3_industrial", title="B3 — Industrial case
                                     "mean ON sessions (at failures)"],
                   [[m, len(on_all[m]), fmt(st.fmean(on_all[m]), d=2), len(on_bad[m]),
                     fmt(st.fmean(on_bad[m]), d=2) if on_bad[m] else "-"] for m in sorted(on_all, key=MODES.index)],
-                  f"{name.split('_')[0]} — Failures vs background ON/OFF phase (R1-m20)",
+                  f"{name.split('_')[0]} — Failures vs background ON/OFF phase",
                   "ON sessions reconstructed from the seeded ON/OFF phases (30 background sessions, 20/20 ms); "
                   "alignment is approximate (TRex start latency ~2 ms).")
     if plt and T:
@@ -610,7 +610,7 @@ def block_b5(cdir, out, plt):
     cal = load_json(block_dir("B5_sync_pdv", cdir) / "calibration" / "B5_sync_pdv" / "calibration.json")
     out.table("B5_sync_pdv", ["PDV σ_us", "mode", "runs", "C_sent (95% CI)", "hold_mean_us", "tx_to_rx_p99_us",
                               "arrival phase error mean_us", "arrival phase sd_us"], T,
-              "B5 — Synchronized talker with declared uplink PDV (R1-M4d)",
+              "B5 — Synchronized talker with declared uplink PDV",
               "Talker launched on CLOCK_REALTIME (PTP) to arrive at window start + 20 us; PDV normal(3σ, σ), "
               "mean compensated, one draw per sub-stream (50 per class and run). Arrival phase measured at "
               "TasQueue (q_i) relative to the nominal target. Calibration (3 runs, sigma = 0): start latency "
@@ -638,7 +638,7 @@ def block_b5(cdir, out, plt):
 
 
 def block_b7(cdir, out, plt, name="B7_best_effort",
-             title="B7 — Best effort under a non-work-conserving calendar, 1 Gb/s policer (R1-m14)"):
+             title="B7 — Best effort under a non-work-conserving calendar, 1 Gb/s policer"):
     rows = load_block(cdir, name)
     if not rows:
         return
@@ -692,7 +692,7 @@ def block_b6(cdir, out, plt):
                       fmt(mci([(f(r["tx_to_rx_p99_ns"]) or 0) / 1e3 for r in Rq])[0], d=1),
                       int(sum(f(r["lost_end_to_end"]) or 0 for r in Rq))])
     out.table("B6_stock_E1", ["UPF", "QFI", "reps", "C_sent (95% CI)", "tx_to_rx p50_us", "tx_to_rx p99_us", "lost"], T,
-              "B6 — Stock OMEC UPF vs TAS-UPF at the E1 point (R1-m6, R1-M1c)",
+              "B6 — Stock OMEC UPF vs TAS-UPF at the E1 point",
               "Stock UPF has no gate: C is scored against the same application windows.")
     ind = [r for r in rows if r["point"] != "E1" and r["session"] == "1"]
     if ind:
@@ -708,7 +708,7 @@ def block_b6(cdir, out, plt):
                       fmt(mci([(f(r["excess_p99_ns"]) or 0) / 1e3 for r in R])[0], d=1)])
         out.table("B6_stock_industrial", ["UPF/mode", "reps", "QFI1 loss_%", "deadline miss_%",
                                           "temporal failure_%", "excess p99_us"], T,
-                  "B6 — Industrial case: stock UPF vs TAS-UPF modes (ED-3, R1-m6)")
+                  "B6 — Industrial case: stock UPF vs TAS-UPF modes")
 
 
 B4_LOSS_TOL = 1e-3
@@ -798,7 +798,7 @@ def block_b4(cdir, out, plt):
                               "loss floor below knee, median / max", "peak delivered Mpps",
                               "delivered at top offered rate Mpps", "RunTask share of worker cycles, idle_%",
                               "RunTask share at knee_%"], T,
-              "B4 — Per-core capacity without the policer, and RunTask CPU share (R1-M3c, M3e)",
+              "B4 — Per-core capacity without the policer, and RunTask CPU share",
               f"Grid of offered rates, 2 trials × 6 s each. Knee = highest grid rate up to which every trial has "
               f"loss ≤ {B4_LOSS_TOL:g} and TRex sent ≥ 98 % of the request. The floor below the knee does not grow "
               f"with rate (sporadic N3 RX drops and worker-stall late drops). 'collapse' = delivered rate at the "
@@ -838,6 +838,9 @@ def main():
                     help="campaign dir(s), oldest first; a block is read from the last dir that has it")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--no-figures", action="store_true")
+    ap.add_argument("--include-b5", action="store_true",
+                    help="also summarize the B5 synchronized-talker runs (the traffic generator could not "
+                         "phase-lock them; the paper uses the emulation in revision_figures.py instead)")
     ap.add_argument("--b4-loss-tol", type=float, default=1e-3,
                     help="B4 knee criterion: max loss per trial (default 1e-3)")
     a = ap.parse_args()
@@ -853,9 +856,12 @@ def main():
     out.text(f"Campaigns {', '.join('`' + c.name + '`' for c in CAMPAIGNS)} — first one: completed {len(state.get('completed', []))}/{state.get('planned', '?')}, "
              f"failed {len(state.get('failed', {}))}, git {state.get('git', '?')[:10]}")
     b7b = lambda c, o, p: block_b7(c, o, p, "B7b_best_effort_nopol",
-                                   "B7b — Best effort above the residual-window capacity, no policer (R1-m14)")
+                                   "B7b — Best effort above the residual-window capacity, no policer")
     b7b.__name__ = "block_b7b"
-    for fn in (block_b1, block_b2, block_b3, block_b5, block_b7, b7b, block_b6, block_b4):
+    blocks = [block_b1, block_b2, block_b3, block_b7, b7b, block_b6, block_b4]
+    if a.include_b5:
+        blocks.insert(3, block_b5)
+    for fn in blocks:
         try:
             fn(cdir, out, plt)
             print("ok", fn.__name__)

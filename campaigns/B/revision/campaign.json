@@ -1,5 +1,5 @@
 {
-  "_doc": "COMCOM-D-26-04130 revision campaign. Each block maps to literal reviewer items (sheet 'Plano de Revis\u00e3o'). Rates are L2 frame bits without FCS. rho is relative to the 1 Gb/s slice policer.",
+  "_doc": "COMCOM-D-26-04130 revision campaign. Each block maps to literal reviewer items (sheet 'Plano de Revisão'). Rates are L2 frame bits without FCS. rho is relative to the 1 Gb/s slice policer.",
   "repetitions": 10,
   "base_seed": 26041300,
   "profile_order": [
@@ -24,19 +24,6 @@
   },
   "blocks": {
     "B1_conformance": {
-      "review": [
-        "ED-1",
-        "R1-M1a",
-        "R1-M1c",
-        "R1-M1d",
-        "R1-M1h",
-        "R1-M2b",
-        "R1-M2c",
-        "R1-M2d",
-        "R1-m15",
-        "R1-m16",
-        "R1-m22"
-      ],
       "profile": "tas",
       "modes": [
         "passthrough",
@@ -57,11 +44,6 @@
       ]
     },
     "B2_operating_points": {
-      "review": [
-        "R1-M1e",
-        "R1-m19",
-        "R1-m23"
-      ],
       "profile": "tas",
       "modes": [
         "passthrough",
@@ -198,12 +180,6 @@
       ]
     },
     "B3_industrial": {
-      "review": [
-        "ED-3",
-        "R1-M5a",
-        "R1-M5c",
-        "R1-m20"
-      ],
       "profile": "tas",
       "modes": [
         "passthrough",
@@ -251,69 +227,7 @@
         }
       ]
     },
-    "B5_sync_pdv": {
-      "review": [
-        "R1-M4d",
-        "R1-m16"
-      ],
-      "profile": "tas",
-      "modes": [
-        "passthrough",
-        "tas"
-      ],
-      "_doc": "Synchronized talker: one probe per cycle per class as 50 TRex sub-streams per class, started on a CLOCK_REALTIME (PTP) cycle boundary so arrivals at TasQueue target window_start + 20 us. Declared uplink PDV: normal(3*sigma, sigma), one draw per sub-stream (50 per class and run), mean compensated. Start latency calibrated on q_i over 3 runs (sigma=0). TRex pcap replay is not used: it does not honour sub-ms gaps.",
-      "calibrate": true,
-      "points": [
-        {
-          "label": "sigma0",
-          "sync": {
-            "pdv_sigma_us": 0
-          }
-        },
-        {
-          "label": "sigma10",
-          "sync": {
-            "pdv_sigma_us": 10
-          }
-        },
-        {
-          "label": "sigma25",
-          "sync": {
-            "pdv_sigma_us": 25
-          }
-        },
-        {
-          "label": "sigma50",
-          "sync": {
-            "pdv_sigma_us": 50
-          }
-        },
-        {
-          "label": "sigma100",
-          "sync": {
-            "pdv_sigma_us": 100
-          }
-        },
-        {
-          "label": "sigma200",
-          "sync": {
-            "pdv_sigma_us": 200
-          }
-        }
-      ],
-      "common": {
-        "sync": {
-          "pps": 1000,
-          "total": 5000,
-          "target_offset_us": 20,
-          "substreams": 50
-        }
-      }
-    },
     "B7_best_effort": {
-      "review": [
-        "R1-m14"
-      ],
       "profile": "tas",
       "modes": [
         "passthrough",
@@ -460,11 +374,6 @@
       ]
     },
     "B6_stock": {
-      "review": [
-        "R1-m6",
-        "R1-M1c",
-        "ED-3"
-      ],
       "profile": "stock",
       "modes": [
         "stock"
@@ -486,10 +395,6 @@
       ]
     },
     "B4_capacity": {
-      "review": [
-        "R1-M3c",
-        "R1-M3e"
-      ],
       "profile": "tas-nopol",
       "modes": [
         "passthrough",
@@ -497,7 +402,7 @@
         "strict",
         "tas"
       ],
-      "_doc": "Slice policer and MBR at 100 Gb/s; one BESS worker. Rate grid (Mpps), 2 trials per rate, 6 s each. Lossless = every trial loss <= 1e-4 and TRex achieved >= 98% of the requested rate; capacity = highest rate below which all rates are lossless. CPU: share of the worker's TC cycles spent in the tasQueue task (RunTask), at 0.01 Mpps (idle polling) and at the lossless rate.",
+      "_doc": "Slice meter and MBR at 100 Gb/s; one BESS worker. Rate grid (Mpps), 2 trials per rate, 6 s each. The analysis reports the knee: highest rate up to which every trial has loss <= 1e-3 and TRex achieved >= 98% of the request (analyze_revision.py --b4-loss-tol). CPU: share of the worker's task cycles spent in the tasQueue task (RunTask).",
       "capacity": {
         "frame_bytes": [
           78,
@@ -529,9 +434,6 @@
       ]
     },
     "B7b_best_effort_nopol": {
-      "review": [
-        "R1-m14"
-      ],
       "profile": "tas-nopol",
       "modes": [
         "passthrough",

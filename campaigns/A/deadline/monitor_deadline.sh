@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="$HOME/Agentic-B5G-QoS-TSN/results/tas_upf_deadline_campaign_v1"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)/results/tas_upf_deadline_campaign_v1"
 python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import json, sys

@@ -5,12 +5,12 @@ analyze_revision.py does not produce.
   fig_conformance_theta  (a) C over sent per class and mode, unmodified UPF
                          included, with the uniform-phase reference f_c;
                          (b) sensitivity C(theta) of the fixed alignment
-                         offset (R1-M2c, R1-M2d).
+                         offset.
   fig_phase_map_pdv      (a) measured hold in TasQueue as a function of the
                          arrival phase relative to the class window (B1, TAS);
                          (b) phase-locked talker with declared uplink PDV,
                          emulated on the measured per-packet distributions
-                         (R1-M4d, R1-m16).
+                        .
 
 Tables (CSV + Markdown in <out>/summary_extra.md):
   C_theta.csv, phase_map_bins.csv, pdv_emulation.csv, b3_qfi1_hold.csv
@@ -36,7 +36,7 @@ MODES = ["stock", "passthrough", "drain", "strict", "tas"]
 LABEL = {"stock": "unmodified UPF", "passthrough": "passthrough", "drain": "queue-drain",
          "strict": "strict priority", "tas": "TAS-UPF"}
 SIGMAS_US = [0, 10, 25, 50, 100, 200]
-TARGET_OFFSET_US = 20.0      # same target as the B5 talker: window start + 20 us
+TARGET_OFFSET_US = 20.0      # phase-locked target: window start + 20 us
 N_EMU = int(__import__("os").environ.get("N_EMU", 200_000))             # emulated packets per class and sigma
 SEED = 26041300
 
@@ -112,7 +112,7 @@ def conformance_theta(cdir, b1, b6, out, plt):
         near = [r for r in mr if abs(r[1]) <= 50]
         band = [r[1] for r in near if r[2] >= c0 - 0.01]
         best[m] = (c0, top[1], top[2], min(band) if band else None, max(band) if band else None)
-    out.md += ["## C(theta) — sensitivity of the fixed alignment offset (R1-M2d)", "",
+    out.md += ["## C(theta) — sensitivity of the fixed alignment offset", "",
                "theta = 0 is the value used in every run (PTP-disciplined CLOCK_REALTIME on both hosts). "
                "'band' = theta range within ±50 us where C stays within 0.01 of C(0).", "",
                "| mode | C(0) | argmax theta_us | C max | band_us |", "|---|---|---|---|---|"]
@@ -246,7 +246,7 @@ def phase_map_pdv(cdir, b1, out, plt):
         wr.writerow(["pdv_sigma_us", "C_passthrough", "C_tas", "hold_mean_us", "hold_p99_us", "missed_own_window_pct"])
         wr.writerows(erows)
     q99 = lambda v: sorted(v)[int(0.99 * (len(v) - 1))]  # noqa: E731
-    out.md += ["## Phase map — hold vs arrival phase (B1, TAS) (R1-M4d, m16, m22)", "",
+    out.md += ["## Phase map — hold vs arrival phase (B1, TAS)", "",
                f"Packets arriving inside their own window: n = {len(inw)}, hold median "
                f"{st.median(inw):.2f} us, p99 {q99(inw):.2f} us. δ_sw over all TAS packets: median "
                f"{st.median(dsw) / 1e3:.2f} us, p99 {q99(dsw) / 1e3:.2f} us. "
@@ -308,7 +308,7 @@ def b3_hold(b3, out):
         wr = csv.writer(fh)
         wr.writerow(["mode", "reps", "QFI1_hold_mean_us", "ci95_us"])
         wr.writerows(T)
-    out.md += ["## B3 — QFI1 mean hold in TasQueue vs Eq. 16 (383 us for a 125 us window, T = 1 ms) (R1-m20)", "",
+    out.md += ["## B3 — QFI1 mean hold in TasQueue vs Eq. 16 (383 us for a 125 us window, T = 1 ms)", "",
                "| mode | reps | QFI1 hold mean_us | ±95% CI |", "|---|---|---|---|"]
     out.md += [f"| {a} | {b} | {c} | {d} |" for a, b, c, d in T]
     out.md.append("")

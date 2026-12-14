@@ -4,7 +4,7 @@ set -Eeuo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
 
-RESULTS_ROOT="${HOME}/Agentic-B5G-QoS-TSN/results/reviewer_campaigns_paper_v4"
+RESULTS_ROOT="$(cd -- "$HERE/../../.." && pwd)/results/reviewer_campaigns_paper_v4"
 MASTER_LOG="${RESULTS_ROOT}/paper_master_$(date +%Y%m%d_%H%M%S).log"
 
 mkdir -p "$RESULTS_ROOT"

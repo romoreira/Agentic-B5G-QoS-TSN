@@ -212,7 +212,7 @@ def main():
             sys.exit(1)
         md = (c / "analysis/summary.md").read_text()
         for t in ("B1 — Conformance", "B1 — Packet level", "B2 — Every operating point", "B2 — Inter-arrival",
-                  "B3 — Industrial", "ON/OFF", "B5 — Synchronized", "B7 — Best effort", "B6 — Stock",
+                  "B3 — Industrial", "ON/OFF", "B7 — Best effort", "B6 — Stock",
                   "B6 — Industrial", "B4 — Per-core", "B7b — Best effort"):
             if t not in md:
                 print("TEST FAILURE: missing section", t)

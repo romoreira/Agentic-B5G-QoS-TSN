@@ -29,7 +29,7 @@ TREX = HERE.parent / "trex_workload.py"
 START_DYNAMIC = REPO / "pfcpsim-trex-lab" / "start-slices-dynamic.sh"
 STOP_DYNAMIC = REPO / "pfcpsim-trex-lab" / "stop-slices-dynamic.sh"
 
-TREX_PY = Path("/opt/trex-core/scripts/automation/trex_control_plane/interactive")
+TREX_PY = Path(os.environ.get("TREX_PY", "/opt/trex-current/automation/trex_control_plane/interactive"))
 SSH_KEY = Path("/home/ubuntu/keys/slice_key")
 UPF = "ubuntu@10.30.30.1"
 NETDATA_BASE = "http://127.0.0.1:19999"

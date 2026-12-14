@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
-ROOT="$HOME/Agentic-B5G-QoS-TSN/results/tas_upf_deadline_campaign_v1"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)/results/tas_upf_deadline_campaign_v1"
 mkdir -p "$ROOT"
 LOG="$ROOT/deadline_master_$(date +%Y%m%d_%H%M%S).log"
 export UPF_METRICS_URL="${UPF_METRICS_URL:-http://127.0.0.1:8080/metrics}"

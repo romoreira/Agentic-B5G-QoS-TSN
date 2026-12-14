@@ -6,7 +6,7 @@ Reads the two frozen experimental roots:
   <repo>/results/reviewer_campaigns_paper_v4
   <repo>/results/tas_upf_deadline_campaign_v1
 
-Writes, by default, directly under <repo>:
+Writes, by default, next to this script:
   fig_outputs/*.pdf and *.png
   tab_outputs/*.csv
   tab_outputs/notes_results_discussion.txt
@@ -21,14 +21,12 @@ Design goals:
 - TAS is always rendered uppercase;
 - statistical tables use non-parametric tests when appropriate and Holm correction.
 
-Usage:
-  cd ~/Agentic-B5G-QoS-TSN
-  python3 generate_results_discussion_assets.py
+Usage (repository root; raw results under results/):
+  python3 campaigns/A/figures/generate_results_discussion_assets.py
 
 Optional:
-  python3 generate_results_discussion_assets.py \
-      --repo-root ~/Agentic-B5G-QoS-TSN \
-      --output-root ~/Agentic-B5G-QoS-TSN
+  python3 campaigns/A/figures/generate_results_discussion_assets.py \
+      --repo-root . --output-root /tmp/campaignA-figures
 """
 
 from __future__ import annotations

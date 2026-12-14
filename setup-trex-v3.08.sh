@@ -87,10 +87,26 @@ cat <<EOF | sudo tee /etc/trex_cfg.yaml >/dev/null
       dest_mac: $(mac_yaml "$UPF_RET_MAC")
 EOF
 
+# Receiver-capture layout (Campaign B): TRex owns only N3; RETURN stays with
+# the Linux kernel so tcpdump can read NIC hardware RX timestamps.
+cat <<EOF | sudo tee /etc/trex_cfg-n3-dummy.yaml >/dev/null
+- version: 2
+  port_limit: 2
+  port_mtu: 1500
+  interfaces: ['$N3_PCI', 'dummy']
+
+  port_info:
+    - src_mac: $(mac_yaml "$UE_N3_MAC")
+      dest_mac: $(mac_yaml "$UPF_N3_MAC")
+
+    - src_mac: $(mac_yaml "$UE_RET_MAC")
+      dest_mac: $(mac_yaml "$UPF_RET_MAC")
+EOF
+
 echo "TRex ${TREX_VERSION} installed."
 echo "N3:     $N3_IFACE PCI=$N3_PCI"
 echo "RETURN: $RET_IFACE PCI=$RET_PCI"
-echo "Config: /etc/trex_cfg.yaml"
+echo "Config: /etc/trex_cfg.yaml (N3 + RETURN), /etc/trex_cfg-n3-dummy.yaml (N3 only)"
 echo
 echo "Server:  cd $TREX_CURRENT && sudo ./t-rex-64 -i --stl --no-ofed-check"
 echo "Console: cd $TREX_CURRENT && ./trex-console"

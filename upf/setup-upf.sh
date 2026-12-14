@@ -127,7 +127,7 @@ UPF_REPO="${UPF_REPO:-https://github.com/omec-project/upf.git}"
 UPF_REF="${UPF_REF:-561ce402454e715ceebf426c5e91074d0859606a}"
 
 # Imagens prontas publicadas no Docker Hub
-MLX5_BESS_IMAGE="${MLX5_BESS_IMAGE:-moreirar/upf-bess:2.4.4-tas-slice-metrics-mlx5}"
+MLX5_BESS_IMAGE="${MLX5_BESS_IMAGE:-moreirar/upf-bess:2.4.4-tas-ptp-realtime-v3-trace-mlx5}"
 # Slice policer (sliceMeter). Defaults keep the 1 Gb/s policing used so far;
 # the capacity campaign overrides them to measure the UPF without the policer.
 SLICE_N6_BPS="${SLICE_N6_BPS:-1000000000}"

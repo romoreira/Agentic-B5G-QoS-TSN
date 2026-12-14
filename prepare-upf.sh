@@ -11,7 +11,7 @@ TOPOLOGY_FILE="${FABRIC_TOPOLOGY_CONFIG:-$ROOT_DIR/fabric-topology.env}"
 
 export FABRIC_TOPOLOGY_CONFIG="$TOPOLOGY_FILE"
 export WORKDIR="${WORKDIR:-$ROOT_DIR/.runtime/upf}"
-export MLX5_BESS_IMAGE="${MLX5_BESS_IMAGE:-moreirar/upf-bess:2.4.4-tas-slice-metrics-mlx5}"
+export MLX5_BESS_IMAGE="${MLX5_BESS_IMAGE:-moreirar/upf-bess:2.4.4-tas-ptp-realtime-v3-trace-mlx5}"
 export PFCP_IMAGE="${PFCP_IMAGE:-moreirar/upf-pfcp:2.4.4-tas-slice-metrics}"
 export START_UPF="${START_UPF:-1}"
 
