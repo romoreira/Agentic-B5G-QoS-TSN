@@ -19,3 +19,6 @@ __pycache__/
 *.bak
 *.pid
 nohup*.log
+
+# Zenodo packaging output (data/pack_*.sh)
+dist/

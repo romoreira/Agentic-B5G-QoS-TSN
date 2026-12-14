@@ -1,0 +1,4 @@
+# Analysis (Campaign B needs only matplotlib; Campaign A figures also use numpy and pandas)
+matplotlib>=3.5
+numpy>=1.21
+pandas>=1.3

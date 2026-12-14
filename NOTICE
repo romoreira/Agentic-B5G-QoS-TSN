@@ -1,0 +1,13 @@
+TAS-UPF
+Copyright 2026 Rodrigo Moreira, Tereza Cristina Melo de Brito Carvalho,
+Joberto S. B. Martins, Larissa Ferreira Rodrigues Moreira, Flávio de Oliveira Silva
+
+This product includes or modifies software from:
+
+- OMEC BESS (https://github.com/omec-project/bess), Apache-2.0 / BSD-3-Clause.
+  upf/bess-custom/ contains modified and new BESS modules (TasQueue, Qos).
+- OMEC UPF (https://github.com/omec-project/upf), Apache-2.0.
+  upf/image-tas/up4.bess and upf/pfcp-agent/*.patch derive from it.
+- Cisco TRex (https://github.com/cisco-system-traffic-generator/trex-core), Apache-2.0.
+  fabric/trex-realtime-capture.patch modifies it.
+- omec-project/pfcpsim (https://github.com/omec-project/pfcpsim), Apache-2.0.

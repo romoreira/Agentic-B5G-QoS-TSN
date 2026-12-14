@@ -1,0 +1,45 @@
+cff-version: 1.2.0
+message: "If you use this software or data, please cite the article and this repository."
+title: "TAS-UPF: Software Time-Aware Scheduling at the 5G UPF Egress"
+type: software
+version: 1.0.0
+date-released: 2026-12-14
+license: Apache-2.0
+repository-code: "https://github.com/romoreira/Agentic-B5G-QoS-TSN"
+keywords: [5G, UPF, Time-Sensitive Networking, Time-Aware Scheduling, BESS, PTP, FABRIC]
+authors:
+  - family-names: Moreira
+    given-names: Rodrigo
+    orcid: "https://orcid.org/0000-0002-9328-8618"
+    affiliation: "Federal University of Viçosa (UFV)"
+  - family-names: Carvalho
+    given-names: Tereza Cristina Melo de Brito
+    orcid: "https://orcid.org/0000-0002-0821-0614"
+    affiliation: "University of São Paulo (USP)"
+  - family-names: Martins
+    given-names: Joberto S. B.
+    orcid: "https://orcid.org/0000-0003-1310-9366"
+    affiliation: "Universidade Salvador (UNIFACS)"
+  - family-names: Rodrigues Moreira
+    given-names: Larissa Ferreira
+    orcid: "https://orcid.org/0000-0001-8947-9182"
+    affiliation: "Federal University of Viçosa (UFV)"
+  - family-names: de Oliveira Silva
+    given-names: Flávio
+    orcid: "https://orcid.org/0000-0001-7051-7396"
+    affiliation: "ALGORITMI Centre, University of Minho"
+preferred-citation:
+  type: article
+  title: "Software Time-Aware Scheduling at the UPF Egress for Time-Sensitive Mobile Services"
+  journal: "Computer Communications"
+  authors:
+    - family-names: Moreira
+      given-names: Rodrigo
+    - family-names: Carvalho
+      given-names: Tereza Cristina Melo de Brito
+    - family-names: Martins
+      given-names: Joberto S. B.
+    - family-names: Rodrigues Moreira
+      given-names: Larissa Ferreira
+    - family-names: de Oliveira Silva
+      given-names: Flávio

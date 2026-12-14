@@ -1,0 +1,18 @@
+{
+  "title": "TAS-UPF: Software Time-Aware Scheduling at the 5G UPF Egress (code)",
+  "upload_type": "software",
+  "description": "<p>Scheduler, testbed automation, campaign runners and analysis for <em>Software Time-Aware Scheduling at the UPF Egress for Time-Sensitive Mobile Services</em> (Computer Communications). TAS-UPF adds a class-aware time-aware gate (TasQueue BESS module) to the N6 egress of the OMEC BESS-based UPF. The measurement data and container images are in the companion dataset.</p>",
+  "license": "Apache-2.0",
+  "access_right": "open",
+  "keywords": ["5G", "User Plane Function", "Time-Sensitive Networking", "Time-Aware Scheduling", "BESS", "PTP", "FABRIC testbed"],
+  "creators": [
+    {"name": "Moreira, Rodrigo", "affiliation": "Federal University of Viçosa (UFV)", "orcid": "0000-0002-9328-8618"},
+    {"name": "Carvalho, Tereza Cristina Melo de Brito", "affiliation": "University of São Paulo (USP)", "orcid": "0000-0002-0821-0614"},
+    {"name": "Martins, Joberto S. B.", "affiliation": "Universidade Salvador (UNIFACS)", "orcid": "0000-0003-1310-9366"},
+    {"name": "Rodrigues Moreira, Larissa Ferreira", "affiliation": "Federal University of Viçosa (UFV)", "orcid": "0000-0001-8947-9182"},
+    {"name": "de Oliveira Silva, Flávio", "affiliation": "ALGORITMI Centre, University of Minho", "orcid": "0000-0001-7051-7396"}
+  ],
+  "related_identifiers": [
+    {"identifier": "ZENODO_DATA_DOI", "relation": "isSupplementedBy", "resource_type": "dataset"}
+  ]
+}
