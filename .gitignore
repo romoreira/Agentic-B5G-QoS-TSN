@@ -1,8 +1,21 @@
+# Generated per FABRIC slice (MACs/IPs change with every allocation)
+fabric-topology.env
+pfcpsim-trex-lab/fabric-topology.env
+pfcpsim-trex-lab/slices.env
+pfcpsim-trex-lab/.active_dynamic_k
 
-# Local backups
-# Local experiment outputs
-# Python cache
-*.bak
-*.pyc
-__pycache__/
+# Runtime state written by the setup scripts
+.runtime/
+upf/bess-upf/
+upf/image-tas/bessd
+
+# Experiment outputs (published separately on Zenodo, see data/)
 results/
+data/downloads/
+
+# Python / editors
+__pycache__/
+*.pyc
+*.bak
+*.pid
+nohup*.log

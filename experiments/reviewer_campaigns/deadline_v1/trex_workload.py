@@ -36,8 +36,26 @@ from scapy.all import Ether, IP, UDP, Raw
 TX_PORT = 0
 RX_PORT = 1
 
-UE_N3_MAC = "08:c0:eb:4e:b6:ba"
-UPF_N3_MAC = "10:70:fd:e5:cd:f0"
+def _topology_macs():
+    """N3 MACs of the current FABRIC slice: env vars, else fabric-topology.env."""
+    import os
+    env = {}
+    for path in (os.environ.get("FABRIC_TOPOLOGY_CONFIG"),
+                 os.path.expanduser("~/fabric-topology.env"),
+                 os.path.expanduser("~/Agentic-B5G-QoS-TSN/fabric-topology.env")):
+        if path and os.path.isfile(path):
+            for line in open(path):
+                key, sep, val = line.strip().partition("=")
+                if sep and not key.startswith("#"):
+                    env[key] = val.strip().strip("'\"")
+            break
+    env.update({k: os.environ[k] for k in ("UE_N3_MAC", "UPF_N3_MAC") if k in os.environ})
+    if "UE_N3_MAC" not in env or "UPF_N3_MAC" not in env:
+        raise SystemExit("UE_N3_MAC/UPF_N3_MAC not found: set FABRIC_TOPOLOGY_CONFIG")
+    return env["UE_N3_MAC"], env["UPF_N3_MAC"]
+
+
+UE_N3_MAC, UPF_N3_MAC = _topology_macs()
 UE_N3_IP = "10.10.10.2"
 UPF_N3_IP = "10.10.10.1"
 INNER_DST = "10.20.20.2"

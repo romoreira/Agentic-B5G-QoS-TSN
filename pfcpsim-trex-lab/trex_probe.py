@@ -29,8 +29,8 @@ from scapy.all import Ether, IP, UDP, Raw
 import argparse
 import struct
 
-UE_N3_MAC = "08:c0:eb:4e:b6:ba"   # overwritten from fabric-topology.env
-UPF_N3_MAC = "10:70:fd:e5:cd:f0"  # overwritten from fabric-topology.env
+UE_N3_MAC = "02:00:00:00:00:01"   # set by the caller from fabric-topology.env
+UPF_N3_MAC = "02:00:00:00:00:02"  # set by the caller from fabric-topology.env
 
 UE_N3_IP = "10.10.10.2"
 UPF_N3_IP = "10.10.10.1"
